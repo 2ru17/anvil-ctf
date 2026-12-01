@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Build & typecheck artifacts
+dist/
+build/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# Environment files
+.env
+.env.*
+
+# Offline CyberChef bundle (provisioned via scripts/setup-vm.sh)
+client/public/cyberchef/
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+
+# Workspace-only files
+AGENTS.md
+GEMINI.md
+CLAUDE.md
+.gemini/
+.claude/
+.codex/
+.cursor/
+_notes/
+docs/
