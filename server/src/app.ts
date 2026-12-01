@@ -1,0 +1,40 @@
+import { existsSync } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import express from 'express';
+import { config } from './config.js';
+import { errorHandler } from './errors.js';
+import { healthRouter } from './routes/health.js';
+import { localhostMiddleware, requireSessionToken } from './security/localhostGuard.js';
+
+export function createWorkbenchServer(): http.Server {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(localhostMiddleware);
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method === 'GET' && req.path === '/bootstrap') return next();
+    requireSessionToken(req, res, next);
+  });
+  app.use('/api/triage/upload-base64', express.json({ limit: '16mb' }));
+  app.use(express.json({ limit: '1mb' }));
+
+  app.use('/api', healthRouter);
+
+  // Serve built client assets when running in production (`npm start`)
+  if (existsSync(config.clientDistDir)) {
+    app.use(express.static(config.clientDistDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(config.clientDistDir, 'index.html'));
+    });
+  }
+
+  app.use(errorHandler);
+
+  const httpServer = http.createServer(app);
+  return httpServer;
+}

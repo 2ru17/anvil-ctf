@@ -1,0 +1,30 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const parsedPort = Number.parseInt(process.env.ANVIL_SERVER_PORT ?? '4173', 10);
+const parsedMaxUploadMb = Number.parseInt(process.env.ANVIL_MAX_UPLOAD_MB ?? '100', 10);
+
+export const config = {
+  host: '127.0.0.1' as const,
+  port: Number.isFinite(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 4173,
+  triageRoot: '/tmp/anvil-triage',
+  maxUploadBytes: Math.max(1, Number.isFinite(parsedMaxUploadMb) ? parsedMaxUploadMb : 100) * 1024 * 1024,
+  execTimeoutMs: 15_000,
+  carveTimeoutMs: 45_000,
+  maxExecBufferBytes: 4 * 1024 * 1024,
+  maxStoredOutputChars: 131_072,
+  clientPublicCyberchefHtml: path.resolve(__dirname, '../../client/public/cyberchef/CyberChef.html'),
+  clientDistCyberchefHtml: path.resolve(__dirname, '../../client/dist/cyberchef/CyberChef.html'),
+  clientDistDir: path.resolve(__dirname, '../../client/dist'),
+};
+
+export function isCyberChefInstalled(): boolean {
+  return (
+    fs.existsSync(config.clientPublicCyberchefHtml) ||
+    fs.existsSync(config.clientDistCyberchefHtml)
+  );
+}
