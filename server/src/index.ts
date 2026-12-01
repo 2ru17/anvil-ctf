@@ -1,8 +1,10 @@
 import { createWorkbenchServer } from './app.js';
 import { config } from './config.js';
+import { probeAllTools } from './exec/toolRegistry.js';
 
 async function bootstrapServer(): Promise<void> {
 
+  await probeAllTools(true);
   const httpServer = createWorkbenchServer();
   await new Promise<void>((resolve) => {
     httpServer.listen(config.port, config.host, () => {
