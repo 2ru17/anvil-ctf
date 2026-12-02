@@ -1,3 +1,4 @@
+import { localResourcePolicy } from './resourcePolicy.js';
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { ForbiddenError, UnauthorizedError } from '../errors.js';
@@ -58,6 +59,7 @@ export function localhostMiddleware(req: Request, res: Response, next: NextFunct
 
   // Prevent browser caching of sensitive local endpoints and never set permissive CORS
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', localResourcePolicy);
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 }

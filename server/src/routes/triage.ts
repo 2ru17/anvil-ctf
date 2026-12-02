@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { constants } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { Router, type Request } from 'express';
 import multer from 'multer';
@@ -294,33 +295,35 @@ triageRouter.get('/:jobId/files/*', async (req, res, next) => {
       throw new ForbiddenError('File reads are restricted to input/ and extracted/ directories');
     }
 
-    const stat = await fs.stat(targetPath);
-    if (!stat.isFile()) {
-      throw new NotFoundError('Artifact file', normalizedRelative);
+    const file = await fs.open(targetPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      // Check the inode actually opened before returning any bytes.
+      const openedPath = await fs.realpath(`/proc/self/fd/${file.fd}`);
+      const stat = await file.stat();
+      if (openedPath !== targetPath || stat.nlink !== 1) {
+        throw new ForbiddenError('Artifact path changed before download');
+      }
+      if (!stat.isFile()) throw new NotFoundError('Artifact file', normalizedRelative);
+
+      const filename = path.basename(targetPath);
+      const wantsInline = req.query.inline === '1' || req.query.inline === 'true';
+      const inlineMime = INLINE_SAFE_MIME_BY_EXT[path.extname(filename).toLowerCase()];
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.attachment(filename);
+      if (wantsInline && inlineMime) {
+        const disposition = String(res.getHeader('Content-Disposition'));
+        res.setHeader('Content-Disposition', disposition.replace(/^attachment/, 'inline'));
+        res.type(inlineMime);
+      } else {
+        res.type('application/octet-stream');
+      }
+
+      await pipeline(file.createReadStream(), res);
+    } finally {
+      await file.close();
     }
-
-    const filename = path.basename(targetPath);
-    const headerFilename = sanitizeFilename(filename);
-    const ext = path.extname(filename).toLowerCase();
-    const wantsInline = req.query.inline === '1' || req.query.inline === 'true';
-    const inlineSafeMime = INLINE_SAFE_MIME_BY_EXT[ext];
-
-    res.setHeader('Content-Length', String(stat.size));
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-
-    res.attachment(filename);
-    if (wantsInline && inlineSafeMime) {
-      const disposition = String(res.getHeader('Content-Disposition'));
-      res.setHeader('Content-Disposition', disposition.replace(/^attachment/, 'inline'));
-      res.type(inlineSafeMime);
-    } else {
-      res.type('application/octet-stream');
-    }
-
-    const stream = createReadStream(targetPath);
-    stream.on('error', (err) => next(err));
-    stream.pipe(res);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
       next(new NotFoundError('Artifact file'));

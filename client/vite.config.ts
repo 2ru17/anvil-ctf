@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { localResourcePolicy } from '../server/src/security/resourcePolicy';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
@@ -8,6 +9,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     cors: false,
+    headers: { 'Content-Security-Policy': localResourcePolicy },
     fs: {
       allow: ['..'],
     },

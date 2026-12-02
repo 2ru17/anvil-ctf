@@ -29,15 +29,20 @@ function clampOutput(text: string, maxChars: number): { text: string; clipped: b
   };
 }
 
+function boundedLimit(requested: number | undefined, fallback: number, maximum: number): number {
+  if (requested === undefined || !Number.isSafeInteger(requested) || requested <= 0) return fallback;
+  return Math.min(requested, maximum);
+}
+
 export function safeExecFile(
   binary: string,
   args: string[],
   options: SafeExecOptions = {},
 ): Promise<SafeExecResult> {
   const startedAt = Date.now();
-  const timeoutMs = options.timeoutMs ?? config.execTimeoutMs;
-  const maxBufferBytes = options.maxBufferBytes ?? config.maxExecBufferBytes;
-  const maxStoredChars = options.maxStoredChars ?? config.maxStoredOutputChars;
+  const timeoutMs = boundedLimit(options.timeoutMs, config.execTimeoutMs, config.carveTimeoutMs);
+  const maxBufferBytes = boundedLimit(options.maxBufferBytes, config.maxExecBufferBytes, 8 * 1024 * 1024);
+  const maxStoredChars = boundedLimit(options.maxStoredChars, config.maxStoredOutputChars, maxBufferBytes);
 
   return new Promise((resolve) => {
     let child;
