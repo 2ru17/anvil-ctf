@@ -173,6 +173,28 @@ export interface CarveResponse {
   artifacts: TriageArtifact[];
 }
 
+export interface JobBytesResponse {
+  jobId: string;
+  relativePath: string;
+  fileSize: number;
+  offset: number;
+  length: number;
+  hex: string;
+}
+
+export interface HexBytePatch {
+  offset: number;
+  hex: string;
+}
+
+export interface PatchSliceRequest {
+  relativePath?: string;
+  filename?: string;
+  patches?: HexBytePatch[];
+  startOffset?: number;
+  endOffset?: number;
+}
+
 export interface TerminalExecResponse {
   command: string;
   cwd: string;

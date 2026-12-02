@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
 import { ByteEntropySparkline } from '../components/triage/ByteEntropySparkline';
+import { HexPatchSlicer } from '../components/triage/HexPatchSlicer';
 import { buildJobFileRef, carveJob, retriageArtifact, uploadTriageFile } from '../lib/apiClient';
 import { formatBytes } from '../lib/clipboard';
 import type {
@@ -137,6 +138,7 @@ export function TriageView({
   const [exifFilter, setExifFilter] = useState('');
   const [stringsFilter, setStringsFilter] = useState('');
   const [selectedTypeCheckId, setSelectedTypeCheckId] = useState<string | null>(null);
+  const [hexJumpTarget, setHexJumpTarget] = useState<{ offset: number; seq: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function handleFile(file: File | undefined) {
@@ -718,7 +720,21 @@ export function TriageView({
 
               {outputTab === 'hex' && (
                 <div className="space-y-4">
-                  <ByteEntropySparkline entropy={activeJob.entropy} />
+                  <ByteEntropySparkline
+                    entropy={activeJob.entropy}
+                    onJumpToOffset={(offset) =>
+                      setHexJumpTarget({ offset, seq: Date.now() })
+                    }
+                  />
+
+                  <HexPatchSlicer
+                    job={activeJob}
+                    jumpTarget={hexJumpTarget}
+                    onJobCreated={(newJob) => {
+                      onJobLoaded(newJob);
+                      setOutputTab('overview');
+                    }}
+                  />
 
                   {fileCheck && (
                     <div className="rounded border border-border bg-canvas p-3 space-y-1.5">

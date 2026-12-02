@@ -5,6 +5,8 @@ import type {
   HealthResponse,
   HttpRepeaterRequest,
   HttpRepeaterResponse,
+  JobBytesResponse,
+  PatchSliceRequest,
   PcapExportProtocol,
   PcapExportResponse,
   PcapFieldsResponse,
@@ -183,6 +185,36 @@ export async function uploadBase64Triage(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename, base64 }),
   });
+}
+
+export async function fetchJobBytes(
+  jobId: string,
+  options: { offset?: number; length?: number; relativePath?: string } = {},
+): Promise<JobBytesResponse> {
+  const qs = new URLSearchParams();
+  if (options.offset !== undefined) qs.set('offset', String(options.offset));
+  if (options.length !== undefined) qs.set('length', String(options.length));
+  if (options.relativePath) qs.set('relativePath', options.relativePath);
+  const suffix = qs.toString();
+  const res = await fetchLocalApi(
+    `/api/triage/${encodeURIComponent(jobId)}/bytes${suffix ? `?${suffix}` : ''}`,
+    { cache: 'no-store' },
+  );
+  return parseEnvelope<JobBytesResponse>(res);
+}
+
+export async function patchSliceJob(
+  jobId: string,
+  body: PatchSliceRequest,
+): Promise<TriageJob> {
+  return fetchWithSessionToken<TriageJob>(
+    `/api/triage/${encodeURIComponent(jobId)}/patch-slice`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 export async function extractArchiveLayer(
