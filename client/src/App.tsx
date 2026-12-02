@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
+import { TerminalDrawer } from './components/TerminalDrawer';
 import { TopBar } from './components/TopBar';
 import {
   bootstrapSession,
@@ -22,9 +23,13 @@ export function App() {
   const [jobs, setJobs] = useState<TriageJobSummary[]>([]);
   const [activeJob, setActiveJob] = useState<TriageJob | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalMode] = useState<
+  const [terminalMode, setTerminalMode] = useState<
     'pty' | 'fallback' | 'connecting' | 'disconnected'
   >('connecting');
+  const [terminalChdirRequest] = useState<{
+    jobId: string;
+    seq: number;
+  } | null>(null);
 
   const refreshHealth = useCallback(async (forceRefresh = false) => {
     setHealthLoading(true);
@@ -106,6 +111,16 @@ export function App() {
         </main>
       </div>
 
+      <TerminalDrawer
+        open={terminalOpen}
+        onClose={() => setTerminalOpen(false)}
+        activeJobId={activeJob?.jobId ?? null}
+        activeJobWorkspace={activeJob?.workspacePath ?? null}
+        chdirRequest={terminalChdirRequest}
+        knowledgeRun={null}
+        onKnowledgeRunFinished={() => {}}
+        onModeChange={setTerminalMode}
+      />
 
       <StatusBar
         health={health}
