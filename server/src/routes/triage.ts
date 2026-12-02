@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { Router, type Request } from 'express';
 import multer from 'multer';
@@ -16,6 +17,7 @@ import {
   resolveContainedJobPath,
   sanitizeFilename,
 } from '../security/pathContainment.js';
+import { carveJobArtifacts } from '../triage/carver.js';
 import { getJob, listJobSummaries, saveJob } from '../triage/jobStore.js';
 import { runInitialTriage } from '../triage/runner.js';
 
@@ -24,6 +26,19 @@ interface UploadRequest extends Request {
   anvilJobDir?: string;
   anvilSanitizedName?: string;
 }
+
+const INLINE_SAFE_MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.webp': 'image/webp',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+};
 
 const storage = multer.diskStorage({
   destination(req, _file, cb) {
@@ -238,6 +253,79 @@ triageRouter.get('/:jobId', (req, res, next) => {
     }
     res.json({ data: job });
   } catch (err) {
+    next(err);
+  }
+});
+
+triageRouter.post('/:jobId/carve', async (req, res, next) => {
+  try {
+    const jobId = assertValidJobId(req.params.jobId);
+    const job = getJob(jobId);
+    if (!job) {
+      throw new NotFoundError('Triage job', jobId);
+    }
+
+    const result = await carveJobArtifacts(job);
+    res.json({
+      data: {
+        jobId: job.jobId,
+        ...result,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+triageRouter.get('/:jobId/files/*', async (req, res, next) => {
+  try {
+    const jobId = assertValidJobId(req.params.jobId);
+    const paramsMap = req.params as Record<string, string>;
+    const wildcardPath = paramsMap['0'] ?? '';
+
+    const { targetPath, normalizedRelative } = await resolveContainedJobPath(jobId, wildcardPath, {
+      requireExisting: true,
+    });
+
+    if (
+      !normalizedRelative.startsWith('input/') &&
+      !normalizedRelative.startsWith('extracted/')
+    ) {
+      throw new ForbiddenError('File reads are restricted to input/ and extracted/ directories');
+    }
+
+    const stat = await fs.stat(targetPath);
+    if (!stat.isFile()) {
+      throw new NotFoundError('Artifact file', normalizedRelative);
+    }
+
+    const filename = path.basename(targetPath);
+    const headerFilename = sanitizeFilename(filename);
+    const ext = path.extname(filename).toLowerCase();
+    const wantsInline = req.query.inline === '1' || req.query.inline === 'true';
+    const inlineSafeMime = INLINE_SAFE_MIME_BY_EXT[ext];
+
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    res.attachment(filename);
+    if (wantsInline && inlineSafeMime) {
+      const disposition = String(res.getHeader('Content-Disposition'));
+      res.setHeader('Content-Disposition', disposition.replace(/^attachment/, 'inline'));
+      res.type(inlineSafeMime);
+    } else {
+      res.type('application/octet-stream');
+    }
+
+    const stream = createReadStream(targetPath);
+    stream.on('error', (err) => next(err));
+    stream.pipe(res);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      next(new NotFoundError('Artifact file'));
+      return;
+    }
     next(err);
   }
 });
