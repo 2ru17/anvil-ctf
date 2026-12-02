@@ -13,6 +13,7 @@ import {
   type PcapStreamFormat,
   type PcapStreamProto,
 } from '../pcap/pcapService.js';
+import { extractUsbHidFromPcap } from '../pcap/usbHidDecoder.js';
 import { assertValidJobId, resolveContainedJobPath } from '../security/pathContainment.js';
 import { collectExtractedArtifacts } from '../triage/carver.js';
 import { getJob, saveJob } from '../triage/jobStore.js';
@@ -230,6 +231,45 @@ pcapRouter.post('/:jobId/export', async (req, res, next) => {
         log,
       },
     });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      next(new NotFoundError('PCAP artifact'));
+      return;
+    }
+    next(err);
+  }
+});
+
+pcapRouter.post('/:jobId/usb-hid', async (req, res, next) => {
+  try {
+    const body = req.body as
+      | { relativePath?: unknown; sourceFilter?: unknown; mouseByteOffset?: unknown }
+      | undefined;
+
+    const { filePath } = await resolveJobPcapTarget(req.params.jobId ?? '', body?.relativePath);
+
+    let sourceFilter = '';
+    if (body?.sourceFilter !== undefined) {
+      if (typeof body.sourceFilter !== 'string' || body.sourceFilter.length > 128 || /[\0\r\n]/.test(body.sourceFilter)) {
+        throw new BadRequestError('Invalid sourceFilter');
+      }
+      sourceFilter = body.sourceFilter.trim();
+    }
+
+    let mouseByteOffset: 0 | 1 = 0;
+    if (body?.mouseByteOffset !== undefined) {
+      if (body.mouseByteOffset !== 0 && body.mouseByteOffset !== 1) {
+        throw new BadRequestError('Field "mouseByteOffset" must be 0 or 1');
+      }
+      mouseByteOffset = body.mouseByteOffset;
+    }
+
+    const result = await extractUsbHidFromPcap(filePath, {
+      sourceFilter: sourceFilter || undefined,
+      mouseByteOffset,
+    });
+
+    res.json({ data: result });
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
       next(new NotFoundError('PCAP artifact'));
