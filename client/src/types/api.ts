@@ -1,0 +1,291 @@
+export type WorkbenchTabId =
+  | 'triage'
+  | 'forensics'
+  | 'crypto'
+  | 'web'
+  | 'osint'
+  | 'cyberchef';
+
+export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text';
+
+export type SendToSubTab =
+  | 'bitplanes'
+  | 'visual-crypto'
+  | 'audio'
+  | 'archive'
+  | 'pcap'
+  | 'signatures'
+  | 'qr'
+  | 'csv'
+  | 'encoding'
+  | 'http'
+  | 'jwt';
+
+export interface SendToFileRef {
+  jobId: string;
+  relativePath: string;
+  name: string;
+  downloadUrl: string;
+  inlineUrl: string;
+}
+
+export interface ToolStatus {
+  name: string;
+  binary: string;
+  category: 'core' | 'forensics' | 'network' | 'archive' | 'utility';
+  purpose: string;
+  installed: boolean;
+  version: string | null;
+  checkedAt: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  boundHost: string;
+  port: number;
+  uptimeSeconds: number;
+  workspaceRoot: string;
+  ptyAvailable: boolean;
+  ptyError: string | null;
+  cyberchefInstalled: boolean;
+  summary: {
+    installed: number;
+    total: number;
+  };
+  tools: ToolStatus[];
+}
+
+export interface BootstrapResponse {
+  sessionToken: string;
+  workspaceRoot: string;
+  maxUploadBytes: number;
+}
+
+export interface TriageCheckResult {
+  id: string;
+  label: string;
+  tool: string;
+  category: CheckCategory;
+  status: 'ok' | 'nonzero' | 'timeout' | 'not_installed' | 'error' | 'skipped';
+  exitCode: number | null;
+  durationMs: number;
+  output: string;
+  errorOutput?: string;
+  truncated?: boolean;
+  summary?: string;
+}
+
+export interface Base64SignatureHit {
+  prefix: string;
+  detectedType: string;
+  sample: string;
+}
+
+export interface ExtractedIndicators {
+  flags: string[];
+  urls: string[];
+  emails: string[];
+  ips: string[];
+  jwts: string[];
+  base64Blobs: string[];
+  base64Signatures: Base64SignatureHit[];
+}
+
+export interface TriageArtifact {
+  relativePath: string;
+  name: string;
+  sizeBytes: number;
+  sha256: string;
+  downloadUrl: string;
+}
+
+export interface MagicMismatch {
+  extension: string;
+  expected: string;
+  detected: string;
+}
+
+export interface FileIdentity {
+  originalName: string;
+  sanitizedName: string;
+  sizeBytes: number;
+  sha256: string;
+  md5: string;
+  magicBytesHex: string;
+  magicBytesAscii: string;
+  magicSignature: string;
+  detectedMime: string;
+  fileDescription: string;
+  domainTags: CheckCategory[];
+  magicMismatch: MagicMismatch | null;
+}
+
+export interface TriageJob {
+  jobId: string;
+  createdAt: string;
+  workspacePath: string;
+  inputRelativePath: string;
+  identity: FileIdentity;
+  indicators: ExtractedIndicators;
+  checks: TriageCheckResult[];
+  artifacts: TriageArtifact[];
+  carveHistory: {
+    ranAt: string;
+    methodsUsed: string[];
+    logs: string[];
+  }[];
+}
+
+export interface TriageJobSummary {
+  jobId: string;
+  createdAt: string;
+  filename: string;
+  sizeBytes: number;
+  detectedMime: string;
+  magicSignature: string;
+  domainTags: CheckCategory[];
+  flagCount: number;
+  artifactCount: number;
+}
+
+export interface CarveResponse {
+  jobId: string;
+  methodsUsed: string[];
+  logs: string[];
+  artifacts: TriageArtifact[];
+}
+
+export interface TerminalExecResponse {
+  command: string;
+  cwd: string;
+  status: 'ok' | 'nonzero' | 'timeout' | 'not_installed' | 'error';
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  truncated: boolean;
+}
+
+export interface SendToPayload {
+  targetTab: WorkbenchTabId;
+  subTab?: SendToSubTab;
+  payload: string;
+  label?: string;
+  fileRef?: SendToFileRef;
+  timestamp: number;
+}
+
+export interface ArchiveExtractResponse {
+  installed: boolean;
+  success: boolean;
+  tool: '7z' | 'unrar';
+  wrongPassword: boolean;
+  log: string;
+  extractedFiles: TriageArtifact[];
+  allArtifacts: TriageArtifact[];
+}
+
+export type PcapSearchMode = 'filter' | 'ascii' | 'hex' | 'regex';
+export type PcapStreamProto = 'tcp' | 'udp' | 'http';
+export type PcapStreamFormat = 'ascii' | 'hex';
+export type PcapExportProtocol = 'http' | 'smb' | 'tftp' | 'imf' | 'dicom';
+
+export interface PcapFieldEntry {
+  field: string;
+  name: string;
+  type: string;
+}
+
+export interface PcapFieldsResponse {
+  installed: boolean;
+  total: number;
+  fields: PcapFieldEntry[];
+}
+
+export interface PcapPacketRow {
+  frameNumber: number;
+  timeRelative: string;
+  src: string;
+  dst: string;
+  protocol: string;
+  length: number;
+  info: string;
+  tcpStream: number | null;
+  udpStream: number | null;
+}
+
+export interface PcapQueryRequest {
+  displayFilter?: string;
+  searchMode?: PcapSearchMode;
+  searchValue?: string;
+  limit?: number;
+  offset?: number;
+  relativePath?: string;
+}
+
+export interface PcapQueryResponse {
+  installed: boolean;
+  effectiveFilter: string;
+  rows: PcapPacketRow[];
+  totalCount: number;
+  limit: number;
+  offset: number;
+  filterError?: string;
+}
+
+export interface PcapPacketDetailResponse {
+  installed: boolean;
+  frameNumber: number;
+  layers: Record<string, unknown>;
+  frameHex: string;
+  errorOutput?: string;
+}
+
+export interface PcapStreamResponse {
+  installed: boolean;
+  proto: PcapStreamProto;
+  index: number;
+  format: PcapStreamFormat;
+  content: string;
+  errorOutput?: string;
+  truncated: boolean;
+}
+
+export interface PcapExportResponse {
+  installed: boolean;
+  protocol: PcapExportProtocol;
+  exported: TriageArtifact[];
+  allArtifacts: TriageArtifact[];
+  log: string;
+}
+
+export interface HttpRepeaterHeader {
+  key: string;
+  value: string;
+  enabled: boolean;
+}
+
+export interface HttpRepeaterRequest {
+  method: string;
+  url: string;
+  headers: { key: string; value: string; enabled?: boolean }[];
+  cookies?: string;
+  body?: string;
+  followRedirects: boolean;
+  timeoutMs: number;
+}
+
+export interface HttpRepeaterResponse {
+  status: number;
+  statusText: string;
+  url: string;
+  redirected: boolean;
+  durationMs: number;
+  sizeBytes: number;
+  headers: { name: string; value: string }[];
+  setCookies: string[];
+  body: string;
+  truncated: boolean;
+  isBinary: boolean;
+  error?: string;
+}

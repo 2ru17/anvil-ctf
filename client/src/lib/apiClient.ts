@@ -1,0 +1,300 @@
+import type {
+  ArchiveExtractResponse,
+  BootstrapResponse,
+  CarveResponse,
+  HealthResponse,
+  HttpRepeaterRequest,
+  HttpRepeaterResponse,
+  PcapExportProtocol,
+  PcapExportResponse,
+  PcapFieldsResponse,
+  PcapPacketDetailResponse,
+  PcapQueryRequest,
+  PcapQueryResponse,
+  PcapStreamFormat,
+  PcapStreamProto,
+  PcapStreamResponse,
+  SendToFileRef,
+  TerminalExecResponse,
+  TriageJob,
+  TriageJobSummary,
+} from '../types/api';
+
+let cachedToken: string | null = null;
+let inflightBootstrap: Promise<BootstrapResponse> | null = null;
+
+export class ApiClientError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string = 'API_ERROR',
+  ) {
+    super(message);
+    this.name = 'ApiClientError';
+  }
+}
+
+async function parseEnvelope<T>(res: Response): Promise<T> {
+  const payload = (await res.json().catch(() => null)) as
+    | { data?: T; error?: { code?: string; message?: string } }
+    | null;
+
+  if (!res.ok) {
+    const code = payload?.error?.code ?? 'HTTP_ERROR';
+    const message = payload?.error?.message ?? `Request failed (${res.status})`;
+    throw new ApiClientError(message, res.status, code);
+  }
+
+  if (!payload || payload.data === undefined) {
+    throw new ApiClientError('Malformed server response envelope', res.status, 'BAD_ENVELOPE');
+  }
+
+  return payload.data;
+}
+
+export async function bootstrapSession(forceRefresh = false): Promise<BootstrapResponse> {
+  if (!forceRefresh && inflightBootstrap) {
+    return inflightBootstrap;
+  }
+
+  inflightBootstrap = fetch('/api/bootstrap', { cache: 'no-store' })
+    .then((res) => parseEnvelope<BootstrapResponse>(res))
+    .then((data) => {
+      cachedToken = data.sessionToken;
+      return data;
+    })
+    .finally(() => {
+      inflightBootstrap = null;
+    });
+
+  return inflightBootstrap;
+}
+
+export async function getSessionToken(): Promise<string> {
+  if (cachedToken) return cachedToken;
+  const data = await bootstrapSession();
+  return data.sessionToken;
+}
+
+export async function fetchLocalApi(url: string, init: RequestInit = {}): Promise<Response> {
+  const target = new URL(url, location.origin);
+  if (target.origin !== location.origin || !target.pathname.startsWith('/api/')) {
+    throw new Error('Invalid local API path');
+  }
+  const token = await getSessionToken();
+  const headers = new Headers(init.headers);
+  headers.set('X-Session-Token', token);
+
+  let res = await fetch(target, { ...init, headers, redirect: 'error' });
+  if (res.status === 401) {
+    const refreshed = await bootstrapSession(true);
+    headers.set('X-Session-Token', refreshed.sessionToken);
+    res = await fetch(target, { ...init, headers, redirect: 'error' });
+  }
+  return res;
+}
+
+async function fetchWithSessionToken<T>(url: string, init: RequestInit): Promise<T> {
+  return parseEnvelope<T>(await fetchLocalApi(url, init));
+}
+
+export async function fetchHealth(refresh = false): Promise<HealthResponse> {
+  const suffix = refresh ? '?refresh=1' : '';
+  const res = await fetchLocalApi(`/api/health${suffix}`, { cache: 'no-store' });
+  return parseEnvelope<HealthResponse>(res);
+}
+
+export async function fetchJobs(): Promise<TriageJobSummary[]> {
+  const res = await fetchLocalApi('/api/triage/jobs', { cache: 'no-store' });
+  return parseEnvelope<TriageJobSummary[]>(res);
+}
+
+export async function fetchJobDetail(jobId: string): Promise<TriageJob> {
+  const res = await fetchLocalApi(`/api/triage/${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+  return parseEnvelope<TriageJob>(res);
+}
+
+export async function uploadTriageFile(file: File): Promise<TriageJob> {
+  const form = new FormData();
+  form.append('file', file);
+  return fetchWithSessionToken<TriageJob>('/api/triage/upload', {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export async function carveJob(jobId: string): Promise<CarveResponse> {
+  return fetchWithSessionToken<CarveResponse>(
+    `/api/triage/${encodeURIComponent(jobId)}/carve`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+export async function execFallbackTerminalCommand(
+  command: string,
+  jobId?: string | null,
+): Promise<TerminalExecResponse> {
+  return fetchWithSessionToken<TerminalExecResponse>('/api/terminal/exec', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command, jobId: jobId ?? undefined }),
+  });
+}
+
+export function buildJobFileRef(
+  jobId: string,
+  relativePath: string,
+  name?: string,
+): SendToFileRef {
+  const cleanRel = relativePath.replace(/^\/+/, '');
+  const encodedSegments = cleanRel.split('/').map(encodeURIComponent).join('/');
+  const downloadUrl = `/api/triage/${encodeURIComponent(jobId)}/files/${encodedSegments}`;
+  return {
+    jobId,
+    relativePath: cleanRel,
+    name: name ?? cleanRel.split('/').pop() ?? cleanRel,
+    downloadUrl,
+    inlineUrl: `${downloadUrl}?inline=1`,
+  };
+}
+
+export async function retriageArtifact(
+  jobId: string,
+  relativePath: string,
+): Promise<TriageJob> {
+  return fetchWithSessionToken<TriageJob>(
+    `/api/triage/${encodeURIComponent(jobId)}/retriage`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relativePath }),
+    },
+  );
+}
+
+export async function uploadBase64Triage(
+  filename: string,
+  base64: string,
+): Promise<TriageJob> {
+  return fetchWithSessionToken<TriageJob>('/api/triage/upload-base64', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename, base64 }),
+  });
+}
+
+export async function extractArchiveLayer(
+  jobId: string,
+  params: { password?: string; relativePath?: string },
+): Promise<ArchiveExtractResponse> {
+  return fetchWithSessionToken<ArchiveExtractResponse>(
+    `/api/archive/${encodeURIComponent(jobId)}/extract`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+}
+
+export async function searchPcapFields(
+  query: string,
+  limit = 40,
+): Promise<PcapFieldsResponse> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  const res = await fetchLocalApi(`/api/pcap/fields?${params.toString()}`, { cache: 'no-store' });
+  return parseEnvelope<PcapFieldsResponse>(res);
+}
+
+export async function queryPcap(
+  jobId: string,
+  body: PcapQueryRequest,
+): Promise<PcapQueryResponse> {
+  return fetchWithSessionToken<PcapQueryResponse>(
+    `/api/pcap/${encodeURIComponent(jobId)}/query`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export async function fetchPcapPacket(
+  jobId: string,
+  frameNumber: number,
+  relativePath?: string,
+): Promise<PcapPacketDetailResponse> {
+  const params = new URLSearchParams();
+  if (relativePath) {
+    params.set('relativePath', relativePath);
+  }
+  const qs = params.toString();
+  const res = await fetchLocalApi(
+    `/api/pcap/${encodeURIComponent(jobId)}/packet/${frameNumber}${qs ? `?${qs}` : ''}`,
+    { cache: 'no-store' },
+  );
+  return parseEnvelope<PcapPacketDetailResponse>(res);
+}
+
+export async function fetchPcapStream(
+  jobId: string,
+  params: {
+    proto: PcapStreamProto;
+    index: number;
+    format: PcapStreamFormat;
+    relativePath?: string;
+  },
+): Promise<PcapStreamResponse> {
+  const qs = new URLSearchParams({
+    proto: params.proto,
+    index: String(params.index),
+    format: params.format,
+  });
+  if (params.relativePath) {
+    qs.set('relativePath', params.relativePath);
+  }
+  const res = await fetchLocalApi(
+    `/api/pcap/${encodeURIComponent(jobId)}/stream?${qs.toString()}`,
+    { cache: 'no-store' },
+  );
+  return parseEnvelope<PcapStreamResponse>(res);
+}
+
+export async function exportPcapObjects(
+  jobId: string,
+  protocol: PcapExportProtocol,
+  relativePath?: string,
+): Promise<PcapExportResponse> {
+  return fetchWithSessionToken<PcapExportResponse>(
+    `/api/pcap/${encodeURIComponent(jobId)}/export`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol, relativePath }),
+    },
+  );
+}
+
+export async function sendWebRepeaterRequest(
+  body: HttpRepeaterRequest,
+): Promise<HttpRepeaterResponse> {
+  return fetchWithSessionToken<HttpRepeaterResponse>('/api/web/request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function runKnowledgeRecipe(recipe: string, jobId: string) {
+  return fetchWithSessionToken<Omit<TerminalExecResponse, 'command' | 'cwd'>>(
+    `/api/knowledge/run/${encodeURIComponent(recipe)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId }),
+    },
+  );
+}

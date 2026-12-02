@@ -1,0 +1,68 @@
+@import '@xterm/xterm/css/xterm.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #0d1117;
+    color: #e6edf3;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2b3442 #0d1117;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: #0d1117;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #2b3442;
+    border-radius: 4px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #3a4659;
+  }
+}
+
+.tactical-transition {
+  transition-property: color, background-color, border-color, opacity, transform, height;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tactical-transition,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  .knowledge-markdown { @apply text-sm leading-relaxed text-ink; }
+  .knowledge-markdown :is(h2, h3, h4, h5, h6) { @apply mb-2 mt-4 font-semibold; }
+  .knowledge-markdown :is(p, ul, ol, blockquote) { @apply my-3; }
+  .knowledge-markdown ul { @apply list-disc pl-5; }
+  .knowledge-markdown ol { @apply list-decimal pl-5; }
+  .knowledge-markdown blockquote { @apply border-l-2 border-border pl-3 text-muted; }
+  .knowledge-markdown table { @apply w-full border-collapse text-left text-xs; }
+  .knowledge-markdown :is(th, td) { @apply border border-border px-2 py-1.5 align-top; }
+  .knowledge-markdown th { @apply bg-subtle; }
+  .knowledge-markdown code { @apply break-words font-mono text-xs; }
+}
