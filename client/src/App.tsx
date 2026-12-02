@@ -12,11 +12,15 @@ import {
 } from './lib/apiClient';
 import type {
   HealthResponse,
+  SendToFileRef,
+  SendToPayload,
+  SendToSubTab,
   TriageJob,
   TriageJobSummary,
   WorkbenchTabId,
 } from './types/api';
 import { CyberChefView } from './views/CyberChefView';
+import { TriageView } from './views/TriageView';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<WorkbenchTabId>('triage');
@@ -28,10 +32,11 @@ export function App() {
   const [terminalMode, setTerminalMode] = useState<
     'pty' | 'fallback' | 'connecting' | 'disconnected'
   >('connecting');
-  const [terminalChdirRequest] = useState<{
+  const [terminalChdirRequest, setTerminalChdirRequest] = useState<{
     jobId: string;
     seq: number;
   } | null>(null);
+  const [sendToPayload, setSendToPayload] = useState<SendToPayload | null>(null);
 
   const refreshHealth = useCallback(async (forceRefresh = false) => {
     setHealthLoading(true);
@@ -86,6 +91,50 @@ export function App() {
     return () => window.removeEventListener('keydown', handleGlobalShortcut);
   }, []);
 
+  const handleJobLoaded = useCallback((job: TriageJob) => {
+    setActiveJob(job);
+    setJobs((prev) => {
+      const summary: TriageJobSummary = {
+        jobId: job.jobId,
+        createdAt: job.createdAt,
+        filename: job.identity.sanitizedName,
+        sizeBytes: job.identity.sizeBytes,
+        detectedMime: job.identity.detectedMime,
+        magicSignature: job.identity.magicSignature,
+        domainTags: job.identity.domainTags,
+        flagCount: job.indicators.flags.length,
+        artifactCount: job.artifacts.length,
+      };
+      return [summary, ...prev.filter((item) => item.jobId !== job.jobId)];
+    });
+  }, []);
+
+  const handleSendTo = useCallback(
+    (
+      targetTab: WorkbenchTabId,
+      payload: string,
+      label?: string,
+      options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+    ) => {
+      setSendToPayload({
+        targetTab,
+        subTab: options?.subTab,
+        payload,
+        label,
+        fileRef: options?.fileRef,
+        timestamp: Date.now(),
+      });
+      setActiveTab(targetTab);
+    },
+    [],
+  );
+
+
+  const handleOpenInTerminal = useCallback((jobId: string) => {
+    setTerminalOpen(true);
+    setTerminalChdirRequest({ jobId, seq: Date.now() });
+  }, []);
+
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink">
       <TopBar
@@ -110,12 +159,22 @@ export function App() {
 
         <main className="min-w-0 min-h-0 flex-1 overflow-auto p-2 sm:p-4">
           <ErrorBoundary>
+            {activeTab === 'triage' && (
+              <TriageView
+                activeJob={activeJob}
+                jobs={jobs}
+                onJobLoaded={handleJobLoaded}
+                onSelectJob={(jobId) => void selectJob(jobId)}
+                onSendTo={handleSendTo}
+                onOpenInTerminal={handleOpenInTerminal}
+              />
+            )}
             {activeTab === 'cyberchef' && (
               <CyberChefView
                 installed={health?.cyberchefInstalled ?? false}
                 onRefreshHealth={() => void refreshHealth(true)}
                 healthLoading={healthLoading}
-                incomingPayload={null}
+                incomingPayload={sendToPayload}
               />
             )}
           </ErrorBoundary>
