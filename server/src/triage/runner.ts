@@ -4,6 +4,7 @@ import { safeExecFile, type SafeExecResult } from '../exec/safeExec.js';
 import { resolveBinwalkBinary } from '../exec/toolRegistry.js';
 import {
   analyzeStructuredText,
+  computeByteEntropy,
   computeFileMetrics,
   detectDomainTags,
   detectMagicMismatch,
@@ -69,9 +70,10 @@ export async function runInitialTriage(params: {
   const absFile = params.inputFilePath;
   const ext = path.extname(params.sanitizedName).toLowerCase();
 
-  // Pass 1: file metrics + libmagic description/MIME to guide conditional checks.
-  const [metrics, fileDescRes, fileMimeRes, binwalkChoice] = await Promise.all([
+  // Pass 1: file metrics + entropy + libmagic description/MIME to guide conditional checks.
+  const [metrics, entropy, fileDescRes, fileMimeRes, binwalkChoice] = await Promise.all([
     computeFileMetrics(absFile),
+    computeByteEntropy(absFile),
     safeExecFile('file', ['--brief', '--', absFile]),
     safeExecFile('file', ['--brief', '--mime-type', '--', absFile]),
     resolveBinwalkBinary(),
@@ -422,6 +424,7 @@ export async function runInitialTriage(params: {
       domainTags,
       magicMismatch,
     },
+    entropy,
     indicators,
     checks,
     artifacts: [],

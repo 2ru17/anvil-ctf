@@ -20,6 +20,7 @@ import {
   TerminalSquare,
 } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
+import { ByteEntropySparkline } from '../components/triage/ByteEntropySparkline';
 import { buildJobFileRef, carveJob, retriageArtifact, uploadTriageFile } from '../lib/apiClient';
 import { formatBytes } from '../lib/clipboard';
 import type {
@@ -717,6 +718,8 @@ export function TriageView({
 
               {outputTab === 'hex' && (
                 <div className="space-y-4">
+                  <ByteEntropySparkline entropy={activeJob.entropy} />
+
                   {fileCheck && (
                     <div className="rounded border border-border bg-canvas p-3 space-y-1.5">
                       <div className="flex items-center justify-between text-xs">

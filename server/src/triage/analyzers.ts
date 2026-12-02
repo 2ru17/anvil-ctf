@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Base64SignatureHit, CheckCategory, ExtractedIndicators, MagicMismatch } from './types.js';
+import type {
+  Base64SignatureHit,
+  ByteEntropyProfile,
+  CheckCategory,
+  EntropyWindow,
+  ExtractedIndicators,
+  MagicMismatch,
+} from './types.js';
 
 const BASE64_MAGIC_SIGNATURES: { prefix: string; detectedType: string }[] = [
   { prefix: 'iVBORw0KGgo', detectedType: 'PNG image' },
@@ -116,6 +123,147 @@ export async function computeFileMetrics(filePath: string): Promise<RawFileMetri
       magicBytesHex: hexPairs.join(' '),
       magicBytesAscii: ascii,
       magicSignature: identifyMagicSignature(header),
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+function roundEntropy(value: number): number {
+  const clamped = Math.max(0, Math.min(8, value));
+  return Math.round(clamped * 1000) / 1000;
+}
+
+function entropyFromHistogram(counts: Uint32Array, length: number): number {
+  if (length <= 0) return 0;
+  let entropy = 0;
+  const invLen = 1 / length;
+  for (let i = 0; i < 256; i += 1) {
+    const count = counts[i] ?? 0;
+    if (count === 0) continue;
+    const p = count * invLen;
+    entropy -= p * Math.log2(p);
+  }
+  return roundEntropy(entropy);
+}
+
+export function computeShannonEntropy(
+  bytes: Uint8Array,
+  start = 0,
+  end = bytes.length,
+): number {
+  const s = Math.max(0, start);
+  const e = Math.min(bytes.length, end);
+  if (e <= s) return 0;
+  const counts = new Uint32Array(256);
+  for (let i = s; i < e; i += 1) {
+    const idx = bytes[i] ?? 0;
+    counts[idx] = (counts[idx] ?? 0) + 1;
+  }
+  return entropyFromHistogram(counts, e - s);
+}
+
+export async function computeByteEntropy(filePath: string): Promise<ByteEntropyProfile> {
+  const handle = await fs.open(filePath, 'r');
+  try {
+    const stat = await handle.stat();
+    const fileSize = stat.size;
+    if (fileSize === 0) {
+      return {
+        windowSize: 256,
+        fileSize: 0,
+        overall: 0,
+        min: 0,
+        max: 0,
+        highEntropyCount: 0,
+        totalWindows: 0,
+        bins: [],
+      };
+    }
+
+    const windowSize = fileSize <= 65_536 ? 256 : 1024;
+    const maxBins = 256;
+    const expectedWindows = Math.max(1, Math.ceil(fileSize / windowSize));
+    const downsample = expectedWindows > maxBins;
+
+    const globalCounts = new Uint32Array(256);
+    const winCounts = new Uint32Array(256);
+    const directBins: EntropyWindow[] = [];
+    const bucketBest: (EntropyWindow | null)[] = downsample
+      ? new Array<EntropyWindow | null>(maxBins).fill(null)
+      : [];
+
+    const chunkSize = 65_536;
+    const buf = Buffer.allocUnsafe(chunkSize);
+    let fileOffset = 0;
+    let totalBytesRead = 0;
+    let winOffset = 0;
+    let winLen = 0;
+    let winIdx = 0;
+    let minEntropy = 8;
+    let maxEntropy = 0;
+    let highEntropyCount = 0;
+
+    const flushWindow = () => {
+      if (winLen === 0) return;
+      const e = entropyFromHistogram(winCounts, winLen);
+      if (e < minEntropy) minEntropy = e;
+      if (e > maxEntropy) maxEntropy = e;
+      if (e >= 7.2) highEntropyCount += 1;
+
+      const point: EntropyWindow = {
+        offset: winOffset,
+        length: winLen,
+        entropy: e,
+      };
+
+      if (!downsample) {
+        directBins.push(point);
+      } else {
+        const bucketIdx = Math.min(maxBins - 1, Math.floor((winIdx * maxBins) / expectedWindows));
+        const existing = bucketBest[bucketIdx];
+        if (!existing || e > existing.entropy) {
+          bucketBest[bucketIdx] = point;
+        }
+      }
+
+      winIdx += 1;
+      winOffset += winLen;
+      winLen = 0;
+      winCounts.fill(0);
+    };
+
+    while (fileOffset < fileSize) {
+      const { bytesRead } = await handle.read(buf, 0, chunkSize, fileOffset);
+      if (bytesRead === 0) break;
+      for (let i = 0; i < bytesRead; i += 1) {
+        const b = buf[i] ?? 0;
+        globalCounts[b] = (globalCounts[b] ?? 0) + 1;
+        winCounts[b] = (winCounts[b] ?? 0) + 1;
+        winLen += 1;
+        if (winLen === windowSize) {
+          flushWindow();
+        }
+      }
+      fileOffset += bytesRead;
+      totalBytesRead += bytesRead;
+    }
+
+    flushWindow();
+
+    const bins = downsample
+      ? bucketBest.filter((b): b is EntropyWindow => b !== null)
+      : directBins;
+
+    return {
+      windowSize,
+      fileSize: totalBytesRead,
+      overall: entropyFromHistogram(globalCounts, totalBytesRead),
+      min: winIdx > 0 ? minEntropy : 0,
+      max: winIdx > 0 ? maxEntropy : 0,
+      highEntropyCount,
+      totalWindows: winIdx,
+      bins,
     };
   } finally {
     await handle.close();
@@ -296,6 +444,10 @@ const EXTENSION_SIGNATURE_EXPECTATIONS: Record<string, ExtensionSignatureExpecta
       sig.includes('pe/dos') || sig.includes('mz') || mime.includes('dosexec') || mime.includes('msdownload'),
   },
   '.sqlite': {
+    expectedLabel: 'SQLite database',
+    matches: (sig, mime) => sig.includes('sqlite') || mime.includes('sqlite'),
+  },
+  '.sqlite3': {
     expectedLabel: 'SQLite database',
     matches: (sig, mime) => sig.includes('sqlite') || mime.includes('sqlite'),
   },

@@ -61,12 +61,30 @@ export interface FileIdentity {
   magicMismatch: MagicMismatch | null;
 }
 
+export interface EntropyWindow {
+  offset: number;
+  length: number;
+  entropy: number;
+}
+
+export interface ByteEntropyProfile {
+  windowSize: number;
+  fileSize: number;
+  overall: number;
+  min: number;
+  max: number;
+  highEntropyCount: number;
+  totalWindows: number;
+  bins: EntropyWindow[];
+}
+
 export interface TriageJob {
   jobId: string;
   createdAt: string;
   workspacePath: string;
   inputRelativePath: string;
   identity: FileIdentity;
+  entropy?: ByteEntropyProfile;
   indicators: ExtractedIndicators;
   checks: TriageCheckResult[];
   artifacts: TriageArtifact[];
