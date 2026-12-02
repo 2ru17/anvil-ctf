@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Radar, RotateCw } from 'lucide-react';
+import { KeyRound, QrCode, Radar, RotateCw, Table2 } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
+import { CsvGeoCruncherLab } from '../components/crypto/CsvGeoCruncherLab';
+import { QrReassemblerLab } from '../components/crypto/QrReassemblerLab';
 import { SignatureRadarLab } from '../components/crypto/SignatureRadarLab';
 import { decodeBase64Utf8 } from '../lib/encoding';
 import type {
@@ -26,6 +28,8 @@ type CryptoSubTab = 'signatures' | 'qr' | 'csv' | 'encoding';
 
 export const SUB_TABS: { id: CryptoSubTab; label: string; icon: typeof Radar }[] = [
   { id: 'signatures', label: 'Signature Radar', icon: Radar },
+  { id: 'qr', label: 'QR Reassembler', icon: QrCode },
+  { id: 'csv', label: 'CSV & Geo Cruncher', icon: Table2 },
   { id: 'encoding', label: 'Encoding & XOR', icon: KeyRound },
 ];
 
@@ -79,6 +83,7 @@ function scorePrintableAscii(text: string): number {
 export function CryptoMiscView({
   incomingPayload,
   onOpenTriageJob,
+  onSendTo,
 }: CryptoMiscViewProps) {
   const [subTab, setSubTab] = useState<CryptoSubTab>('signatures');
   const [input, setInput] = useState('');
@@ -141,6 +146,9 @@ export function CryptoMiscView({
     return candidates.slice(0, 6);
   }, [xorHexInput]);
 
+  const routedFileRef =
+    incomingPayload?.targetTab === 'crypto' ? incomingPayload.fileRef : undefined;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-2">
@@ -172,7 +180,18 @@ export function CryptoMiscView({
         />
       )}
 
+      {subTab === 'qr' && (
+        <QrReassemblerLab
+          incomingFileRef={incomingPayload?.subTab === 'qr' ? routedFileRef : undefined}
+          onSendTo={onSendTo}
+        />
+      )}
 
+      {subTab === 'csv' && (
+        <CsvGeoCruncherLab
+          incomingFileRef={incomingPayload?.subTab === 'csv' ? routedFileRef : undefined}
+        />
+      )}
 
       {subTab === 'encoding' && (
         <div className="space-y-4">
