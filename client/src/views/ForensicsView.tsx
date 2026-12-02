@@ -4,10 +4,12 @@ import {
   FolderArchive,
   Image as ImageIcon,
   Layers,
+  Network,
 } from 'lucide-react';
 import { ArchiveLayerProbe } from '../components/forensics/ArchiveLayerProbe';
 import { AudioStegoLab } from '../components/forensics/AudioStegoLab';
 import { ImageBitPlanesLab } from '../components/forensics/ImageBitPlanesLab';
+import { PcapInspectorLab } from '../components/forensics/PcapInspectorLab';
 import { VisualCryptoLab } from '../components/forensics/VisualCryptoLab';
 import type {
   HealthResponse,
@@ -41,11 +43,13 @@ export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageI
   { id: 'visual-crypto', label: 'Visual Crypto Combiner', icon: Layers },
   { id: 'audio', label: 'Audio Stego', icon: FileAudio },
   { id: 'archive', label: 'Archive Layer Probe', icon: FolderArchive },
+  { id: 'pcap', label: 'Network / PCAP', icon: Network },
 ];
 
 export function ForensicsView({
   activeJob,
   jobs,
+  health,
   incomingPayload,
   onJobLoaded,
   onOpenTriageJob,
@@ -130,6 +134,18 @@ export function ForensicsView({
         />
       )}
 
+      {subTab === 'pcap' && (
+        <PcapInspectorLab
+          incomingFilter={incomingPayload?.subTab === 'pcap' ? incomingPayload : null}
+          activeJob={activeJob}
+          jobs={jobs}
+          health={health}
+          incomingFileRef={incomingPayload?.subTab === 'pcap' ? routedFileRef : undefined}
+          onJobLoaded={onJobLoaded}
+          onOpenTriageJob={onOpenTriageJob}
+          onSendTo={onSendTo}
+        />
+      )}
     </div>
   );
 }
