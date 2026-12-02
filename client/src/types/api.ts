@@ -300,6 +300,59 @@ export interface PcapExportResponse {
   log: string;
 }
 
+export interface UsbHidSourceSummary {
+  src: string;
+  count: number;
+  lengths: number[];
+}
+
+export interface UsbHidKeyEvent {
+  frameNumber: number;
+  timeRelative: string;
+  keycode: number;
+  modifier: number;
+  key: string;
+}
+
+export interface UsbHidMousePoint {
+  frameNumber: number;
+  timeRelative: string;
+  buttons: number;
+  leftClick: boolean;
+  rightClick: boolean;
+  middleClick: boolean;
+  dx: number;
+  dy: number;
+  x: number;
+  y: number;
+}
+
+export interface UsbHidResponse {
+  installed: boolean;
+  totalReports: number;
+  sources: UsbHidSourceSummary[];
+  keyboard: {
+    reportCount: number;
+    text: string;
+    rawText: string;
+    events: UsbHidKeyEvent[];
+    truncatedEvents: boolean;
+  };
+  mouse: {
+    reportCount: number;
+    leftClickCount: number;
+    points: UsbHidMousePoint[];
+    bounds: {
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    };
+    truncatedPoints: boolean;
+  };
+  errorOutput?: string;
+}
+
 export interface HttpRepeaterHeader {
   key: string;
   value: string;

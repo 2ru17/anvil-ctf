@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { UsbHidDecoderPanel } from './UsbHidDecoderPanel';
 import {
   buildJobFileRef,
   exportPcapObjects,
@@ -135,7 +136,7 @@ export function PcapInspectorLab({
 
   // Bottom inspector drawer
   const [bottomOpen, setBottomOpen] = useState(true);
-  const [bottomTab, setBottomTab] = useState<'tree' | 'hex' | 'stream'>('tree');
+  const [bottomTab, setBottomTab] = useState<'tree' | 'hex' | 'stream' | 'usb-hid'>('tree');
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
   const [packetLoading, setPacketLoading] = useState(false);
   const [packetDetail, setPacketDetail] = useState<PcapPacketDetailResponse | null>(null);
@@ -622,6 +623,16 @@ export function PcapInspectorLab({
                 >
                   Clear
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBottomTab('usb-hid');
+                    setBottomOpen(true);
+                  }}
+                  className="tactical-transition rounded border border-accent/50 bg-accent/15 px-2 py-0.5 font-mono text-[11px] font-medium text-accent hover:bg-accent/25"
+                >
+                  Decode USB HID
+                </button>
                 {targetName && (
                   <span className="ml-auto font-mono text-[11px] text-muted">
                     Capture: <strong className="text-ink">{targetName}</strong>
@@ -818,6 +829,7 @@ export function PcapInspectorLab({
                     { id: 'tree' as const, label: 'Protocol Tree' },
                     { id: 'hex' as const, label: 'Hex / ASCII' },
                     { id: 'stream' as const, label: 'Follow Stream' },
+                    { id: 'usb-hid' as const, label: 'USB HID Decoder' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -1005,6 +1017,14 @@ export function PcapInspectorLab({
                           'Choose TCP/UDP/HTTP and stream index (auto-filled when selecting a packet), then click Follow Stream.'}
                       </pre>
                     </div>
+                  )}
+
+                  {bottomTab === 'usb-hid' && (
+                    <UsbHidDecoderPanel
+                      jobId={effectiveJobId}
+                      relativePath={relativePathOverride}
+                      onSendTo={(tab, payload, label) => onSendTo(tab, payload, label)}
+                    />
                   )}
                 </div>
               )}

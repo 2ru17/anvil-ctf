@@ -20,6 +20,7 @@ import type {
   TerminalExecResponse,
   TriageJob,
   TriageJobSummary,
+  UsbHidResponse,
 } from '../types/api';
 
 let cachedToken: string | null = null;
@@ -306,6 +307,24 @@ export async function exportPcapObjects(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ protocol, relativePath }),
+    },
+  );
+}
+
+export async function decodePcapUsbHid(
+  jobId: string,
+  params: {
+    relativePath?: string;
+    sourceFilter?: string;
+    mouseByteOffset?: 0 | 1;
+  } = {},
+): Promise<UsbHidResponse> {
+  return fetchWithSessionToken<UsbHidResponse>(
+    `/api/pcap/${encodeURIComponent(jobId)}/usb-hid`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
     },
   );
 }
