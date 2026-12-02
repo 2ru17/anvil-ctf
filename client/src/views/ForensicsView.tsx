@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
+  FileAudio,
   Image as ImageIcon,
+  Layers,
 } from 'lucide-react';
+import { AudioStegoLab } from '../components/forensics/AudioStegoLab';
 import { ImageBitPlanesLab } from '../components/forensics/ImageBitPlanesLab';
+import { VisualCryptoLab } from '../components/forensics/VisualCryptoLab';
 import type {
   HealthResponse,
   SendToFileRef,
@@ -32,6 +36,8 @@ type ForensicsSubTab = 'bitplanes' | 'visual-crypto' | 'audio' | 'archive' | 'pc
 
 export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageIcon }[] = [
   { id: 'bitplanes', label: 'Image Bit-Planes', icon: ImageIcon },
+  { id: 'visual-crypto', label: 'Visual Crypto Combiner', icon: Layers },
+  { id: 'audio', label: 'Audio Stego', icon: FileAudio },
 ];
 
 export function ForensicsView({
@@ -91,7 +97,21 @@ export function ForensicsView({
         />
       )}
 
+      {subTab === 'visual-crypto' && (
+        <VisualCryptoLab
+          activeJob={activeJob}
+          incomingFileRef={
+            incomingPayload?.subTab === 'visual-crypto' ? routedFileRef : undefined
+          }
+        />
+      )}
 
+      {subTab === 'audio' && (
+        <AudioStegoLab
+          activeJob={activeJob}
+          incomingFileRef={incomingPayload?.subTab === 'audio' ? routedFileRef : undefined}
+        />
+      )}
 
 
     </div>
