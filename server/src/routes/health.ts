@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { config, isCyberChefInstalled } from '../config.js';
 import { probeAllTools } from '../exec/toolRegistry.js';
 import { SESSION_TOKEN } from '../security/localhostGuard.js';
+import { getPtyLoadError, isPtyAvailable } from '../ws/ptyLoader.js';
 
 export const healthRouter = Router();
 
@@ -30,6 +31,8 @@ healthRouter.get('/health', async (req, res, next) => {
         port: config.port,
         uptimeSeconds: Math.floor(process.uptime()),
         workspaceRoot: config.triageRoot,
+        ptyAvailable: isPtyAvailable(),
+        ptyError: getPtyLoadError(),
         cyberchefInstalled: isCyberChefInstalled(),
         summary: {
           installed: installedCount,

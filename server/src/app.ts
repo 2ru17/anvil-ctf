@@ -5,8 +5,10 @@ import express from 'express';
 import { config } from './config.js';
 import { errorHandler } from './errors.js';
 import { healthRouter } from './routes/health.js';
+import { terminalExecRouter } from './routes/terminalExec.js';
 import { triageRouter } from './routes/triage.js';
 import { localhostMiddleware, requireSessionToken } from './security/localhostGuard.js';
+import { attachTerminalWebSocket } from './ws/terminalWs.js';
 
 export function createWorkbenchServer(): http.Server {
   const app = express();
@@ -22,6 +24,7 @@ export function createWorkbenchServer(): http.Server {
 
   app.use('/api', healthRouter);
   app.use('/api/triage', triageRouter);
+  app.use('/api/terminal', terminalExecRouter);
 
   // Serve built client assets when running in production (`npm start`)
   if (existsSync(config.clientDistDir)) {
@@ -38,5 +41,6 @@ export function createWorkbenchServer(): http.Server {
   app.use(errorHandler);
 
   const httpServer = http.createServer(app);
+  attachTerminalWebSocket(httpServer);
   return httpServer;
 }
