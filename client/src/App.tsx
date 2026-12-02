@@ -20,6 +20,7 @@ import type {
   WorkbenchTabId,
 } from './types/api';
 import { CyberChefView } from './views/CyberChefView';
+import { ForensicsView } from './views/ForensicsView';
 import { TriageView } from './views/TriageView';
 
 export function App() {
@@ -135,6 +136,14 @@ export function App() {
     setTerminalChdirRequest({ jobId, seq: Date.now() });
   }, []);
 
+  const handleOpenTriageJob = useCallback(
+    (job: TriageJob) => {
+      handleJobLoaded(job);
+      setActiveTab('triage');
+    },
+    [handleJobLoaded],
+  );
+
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink">
       <TopBar
@@ -167,6 +176,17 @@ export function App() {
                 onSelectJob={(jobId) => void selectJob(jobId)}
                 onSendTo={handleSendTo}
                 onOpenInTerminal={handleOpenInTerminal}
+              />
+            )}
+            {activeTab === 'forensics' && (
+              <ForensicsView
+                activeJob={activeJob}
+                jobs={jobs}
+                health={health}
+                incomingPayload={sendToPayload}
+                onJobLoaded={handleJobLoaded}
+                onOpenTriageJob={handleOpenTriageJob}
+                onSendTo={handleSendTo}
               />
             )}
             {activeTab === 'cyberchef' && (

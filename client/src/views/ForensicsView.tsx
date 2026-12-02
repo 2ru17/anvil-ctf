@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react';
+import {
+  Image as ImageIcon,
+} from 'lucide-react';
+import { ImageBitPlanesLab } from '../components/forensics/ImageBitPlanesLab';
+import type {
+  HealthResponse,
+  SendToFileRef,
+  SendToPayload,
+  SendToSubTab,
+  TriageJob,
+  TriageJobSummary,
+  WorkbenchTabId,
+} from '../types/api';
+
+interface ForensicsViewProps {
+  activeJob: TriageJob | null;
+  jobs: TriageJobSummary[];
+  health: HealthResponse | null;
+  incomingPayload: SendToPayload | null;
+  onJobLoaded: (job: TriageJob) => void;
+  onOpenTriageJob: (job: TriageJob) => void;
+  onSendTo: (
+    targetTab: WorkbenchTabId,
+    payload: string,
+    label?: string,
+    options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+  ) => void;
+}
+
+type ForensicsSubTab = 'bitplanes' | 'visual-crypto' | 'audio' | 'archive' | 'pcap';
+
+export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageIcon }[] = [
+  { id: 'bitplanes', label: 'Image Bit-Planes', icon: ImageIcon },
+];
+
+export function ForensicsView({
+  activeJob,
+  incomingPayload,
+  onSendTo,
+}: ForensicsViewProps) {
+  const [subTab, setSubTab] = useState<ForensicsSubTab>('bitplanes');
+
+  useEffect(() => {
+    if (incomingPayload?.targetTab !== 'forensics') return;
+    if (
+      incomingPayload.subTab === 'bitplanes' ||
+      incomingPayload.subTab === 'visual-crypto' ||
+      incomingPayload.subTab === 'audio' ||
+      incomingPayload.subTab === 'archive' ||
+      incomingPayload.subTab === 'pcap'
+    ) {
+      setSubTab(incomingPayload.subTab);
+    }
+  }, [incomingPayload]);
+
+  const routedFileRef =
+    incomingPayload?.targetTab === 'forensics' ? incomingPayload.fileRef : undefined;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-2">
+        {SUB_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id)}
+              className={`tactical-transition inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
+                active
+                  ? 'border-accent/60 bg-subtle text-accent'
+                  : 'border-transparent text-muted hover:border-border hover:bg-canvas/60 hover:text-ink'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {subTab === 'bitplanes' && (
+        <ImageBitPlanesLab
+          activeJob={activeJob}
+          incomingFileRef={
+            incomingPayload?.subTab === 'bitplanes' ? routedFileRef : undefined
+          }
+          onSendTo={onSendTo}
+        />
+      )}
+
+
+
+
+    </div>
+  );
+}
