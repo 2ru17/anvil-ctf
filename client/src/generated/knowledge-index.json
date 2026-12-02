@@ -1,0 +1,745 @@
+{
+  "OSINT": [
+    {
+      "id": "osint-and-cyber-history-offline-osint-pivots",
+      "document": "OSINT and cyber history",
+      "title": "Offline OSINT pivots",
+      "tags": [
+        "CVE",
+        "history",
+        "attribution"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Offline OSINT pivots"
+        }
+      ],
+      "tables": [],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "exiftool -n -GPSLatitude -GPSLongitude -DateTimeOriginal -OffsetTimeOriginal -- photo.jpg"
+        }
+      ],
+      "text": "## Offline OSINT pivots\n\n\n\n- **EXIF:** Read latitude, longitude, hemisphere, capture time, time-zone offset, and embedded thumbnail. Record absent fields and compare the thumbnail against the full image.\n- **Geolocation:** List script, driving side, route numbers, terrain, and distinctive landmarks. Compare at least two independent features against saved maps or photographs.\n- **Timeline:** Keep each raw timestamp and its source. Convert known offsets to UTC. Mark unknown offsets and compare clock drift with a shared event visible in two artifacts.\n- **Attribution:** Save source, collection time, and hash. Record what each clue supports and track alternative explanations.\n\n```sh\nexiftool -n -GPSLatitude -GPSLongitude -DateTimeOriginal -OffsetTimeOriginal -- photo.jpg\n```\n",
+      "html": "<h3>Offline OSINT pivots</h3><ul>\n<li><strong>EXIF:</strong> Read latitude, longitude, hemisphere, capture time, time-zone offset, and embedded thumbnail. Record absent fields and compare the thumbnail against the full image.</li>\n<li><strong>Geolocation:</strong> List script, driving side, route numbers, terrain, and distinctive landmarks. Compare at least two independent features against saved maps or photographs.</li>\n<li><strong>Timeline:</strong> Keep each raw timestamp and its source. Convert known offsets to UTC. Mark unknown offsets and compare clock drift with a shared event visible in two artifacts.</li>\n<li><strong>Attribution:</strong> Save source, collection time, and hash. Record what each clue supports and track alternative explanations.</li>\n</ul>\n<pre data-snippet=\"0\"><code>exiftool -n -GPSLatitude -GPSLongitude -DateTimeOriginal -OffsetTimeOriginal -- photo.jpg</code></pre>"
+    },
+    {
+      "id": "geolocation-chronolocation-and-document-osint-coordinate-systems-and-conversions",
+      "document": "Geolocation Chronolocation and Document OSINT",
+      "title": "Coordinate Systems and Conversions",
+      "tags": [
+        "Computer Science",
+        "CTF",
+        "OSINT",
+        "Geolocation",
+        "Metadata",
+        "Digital Forensics"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Coordinate Systems and Conversions"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Format",
+            "Example Notation",
+            "Decoding / Interpretation"
+          ],
+          "rows": [
+            [
+              "**Decimal Degrees (DD)**",
+              "`14.5632, 120.9947`",
+              "Direct latitude/longitude decimals for map pinning"
+            ],
+            [
+              "**DMS**",
+              "`14°33'47.5\"N 120°59'40.9\"E`",
+              "Convert via $D + M/60 + S/3600$ to DD"
+            ],
+            [
+              "**Plus Code (OLC)**",
+              "`7Q63HX7V+7V` (or `HX7V+7V City`)",
+              "Base-20 grid using `23456789CFGHJMPQRVWX`"
+            ],
+            [
+              "**MGRS**",
+              "`51P TT 840 110`",
+              "Grid Zone Designator + 100km Square + Easting/Northing"
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Coordinate Systems and Conversions\n\nGEOINT challenges express locations across Decimal Degrees (DD), Degrees-Minutes-Seconds (DMS), Open Location Codes (Plus Codes), and Military Grid Reference System (MGRS) strings.\n\n$$\\text{DD} = \\text{Degrees} + \\frac{\\text{Minutes}}{60} + \\frac{\\text{Seconds}}{3600}$$\n\nApply a negative sign for **South** latitudes and **West** longitudes.\n\n| Format | Example Notation | Decoding / Interpretation |\n| :--- | :--- | :--- |\n| **Decimal Degrees (DD)** | `14.5632, 120.9947` | Direct latitude/longitude decimals for map pinning |\n| **DMS** | `14°33'47.5\"N 120°59'40.9\"E` | Convert via $D + M/60 + S/3600$ to DD |\n| **Plus Code (OLC)** | `7Q63HX7V+7V` (or `HX7V+7V City`) | Base-20 grid using `23456789CFGHJMPQRVWX` |\n| **MGRS** | `51P TT 840 110` | Grid Zone Designator + 100km Square + Easting/Northing |\n",
+      "html": "<h3>Coordinate Systems and Conversions</h3><p>GEOINT challenges express locations across Decimal Degrees (DD), Degrees-Minutes-Seconds (DMS), Open Location Codes (Plus Codes), and Military Grid Reference System (MGRS) strings.</p>\n<p>$$\\text{DD} = \\text{Degrees} + \\frac{\\text{Minutes}}{60} + \\frac{\\text{Seconds}}{3600}$$</p>\n<p>Apply a negative sign for <strong>South</strong> latitudes and <strong>West</strong> longitudes.</p>\n<table>\n<thead>\n<tr>\n<th align=\"left\">Format</th>\n<th align=\"left\">Example Notation</th>\n<th align=\"left\">Decoding / Interpretation</th>\n</tr>\n</thead>\n<tbody><tr>\n<td align=\"left\"><strong>Decimal Degrees (DD)</strong></td>\n<td align=\"left\"><code>14.5632, 120.9947</code></td>\n<td align=\"left\">Direct latitude/longitude decimals for map pinning</td>\n</tr>\n<tr>\n<td align=\"left\"><strong>DMS</strong></td>\n<td align=\"left\"><code>14°33&#39;47.5&quot;N 120°59&#39;40.9&quot;E</code></td>\n<td align=\"left\">Convert via $D + M/60 + S/3600$ to DD</td>\n</tr>\n<tr>\n<td align=\"left\"><strong>Plus Code (OLC)</strong></td>\n<td align=\"left\"><code>7Q63HX7V+7V</code> (or <code>HX7V+7V City</code>)</td>\n<td align=\"left\">Base-20 grid using <code>23456789CFGHJMPQRVWX</code></td>\n</tr>\n<tr>\n<td align=\"left\"><strong>MGRS</strong></td>\n<td align=\"left\"><code>51P TT 840 110</code></td>\n<td align=\"left\">Grid Zone Designator + 100km Square + Easting/Northing</td>\n</tr>\n</tbody></table>\n"
+    }
+  ],
+  "Web": [
+    {
+      "id": "web-crypto-and-cli-reference-local-http-and-log-inspection",
+      "document": "Web, crypto, and CLI reference",
+      "title": "Local HTTP and log inspection",
+      "tags": [
+        "HTTP",
+        "SQLi",
+        "SSTI",
+        "JWT",
+        "CLI",
+        "CSV",
+        "ciphers"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Local HTTP and log inspection"
+        }
+      ],
+      "tables": [],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "curl --noproxy '*' -sS -i --max-time 5 -- http://127.0.0.1:8080/health"
+        },
+        {
+          "language": "sh",
+          "text": "awk '{print $1}' access.log | sort | uniq -c | sort -nr | head\nsed -n '1,20p' access.log\njq -r '.events[] | [.timestamp, .status] | @tsv' events.json\npython3 -c 'import csv, sys; print(sum(1 for _ in csv.DictReader(sys.stdin)))' < data.csv"
+        }
+      ],
+      "text": "## Local HTTP and log inspection\n\nUse a loopback service for the HTTP example. The command bypasses proxy settings and prints response headers with the body.\n\n```sh\ncurl --noproxy '*' -sS -i --max-time 5 -- http://127.0.0.1:8080/health\n```\n\n```sh\nawk '{print $1}' access.log | sort | uniq -c | sort -nr | head\nsed -n '1,20p' access.log\njq -r '.events[] | [.timestamp, .status] | @tsv' events.json\npython3 -c 'import csv, sys; print(sum(1 for _ in csv.DictReader(sys.stdin)))' < data.csv\n```\n\nThe `awk` command assumes a whitespace-delimited log with the client address in the first field. The CSV parser handles quoted commas and embedded newlines.\n\n",
+      "html": "<h3>Local HTTP and log inspection</h3><p>Use a loopback service for the HTTP example. The command bypasses proxy settings and prints response headers with the body.</p>\n<pre data-snippet=\"0\"><code>curl --noproxy '*' -sS -i --max-time 5 -- http://127.0.0.1:8080/health</code></pre><pre data-snippet=\"1\"><code>awk '{print $1}' access.log | sort | uniq -c | sort -nr | head\nsed -n '1,20p' access.log\njq -r '.events[] | [.timestamp, .status] | @tsv' events.json\npython3 -c 'import csv, sys; print(sum(1 for _ in csv.DictReader(sys.stdin)))' &lt; data.csv</code></pre><p>The <code>awk</code> command assumes a whitespace-delimited log with the client address in the first field. The CSV parser handles quoted commas and embedded newlines.</p>\n"
+    },
+    {
+      "id": "web-crypto-and-cli-reference-sqli-ssti-and-jwt-review",
+      "document": "Web, crypto, and CLI reference",
+      "title": "SQLi, SSTI, and JWT review",
+      "tags": [
+        "HTTP",
+        "SQLi",
+        "SSTI",
+        "JWT",
+        "CLI",
+        "CSV",
+        "ciphers"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "SQLi, SSTI, and JWT review"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Area",
+            "What to trace",
+            "Expected control"
+          ],
+          "rows": [
+            [
+              "SQLi",
+              "Request inputs to SQL statements, including query builders and stored procedures",
+              "Bound parameters for data values and allowlists for dynamic identifiers"
+            ],
+            [
+              "SSTI",
+              "Request input to template compilation and rendering",
+              "Fixed template sources, minimal rendering context, and output escaping for the destination context"
+            ],
+            [
+              "JWT",
+              "Token parsing, key selection, signature and claims validation",
+              "Server-selected algorithm and trusted keys, issuer and audience checks, expiration and applicable clock skew, and distinct rules for each token type"
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## SQLi, SSTI, and JWT review\n\n| Area | What to trace | Expected control |\n| --- | --- | --- |\n| SQLi | Request inputs to SQL statements, including query builders and stored procedures | Bound parameters for data values and allowlists for dynamic identifiers |\n| SSTI | Request input to template compilation and rendering | Fixed template sources, minimal rendering context, and output escaping for the destination context |\n| JWT | Token parsing, key selection, signature and claims validation | Server-selected algorithm and trusted keys, issuer and audience checks, expiration and applicable clock skew, and distinct rules for each token type |\n\nCheck rejection behavior with unit tests that use invalid input, expired test tokens, and keys outside the configured trust set. A decoded JWT header or payload is unverified data.\n\n",
+      "html": "<h3>SQLi, SSTI, and JWT review</h3><table>\n<thead>\n<tr>\n<th>Area</th>\n<th>What to trace</th>\n<th>Expected control</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>SQLi</td>\n<td>Request inputs to SQL statements, including query builders and stored procedures</td>\n<td>Bound parameters for data values and allowlists for dynamic identifiers</td>\n</tr>\n<tr>\n<td>SSTI</td>\n<td>Request input to template compilation and rendering</td>\n<td>Fixed template sources, minimal rendering context, and output escaping for the destination context</td>\n</tr>\n<tr>\n<td>JWT</td>\n<td>Token parsing, key selection, signature and claims validation</td>\n<td>Server-selected algorithm and trusted keys, issuer and audience checks, expiration and applicable clock skew, and distinct rules for each token type</td>\n</tr>\n</tbody></table>\n<p>Check rejection behavior with unit tests that use invalid input, expired test tokens, and keys outside the configured trust set. A decoded JWT header or payload is unverified data.</p>\n"
+    }
+  ],
+  "Forensics": [
+    {
+      "id": "forensics-stego-and-packet-captures-magic-bytes-and-base64-alignment",
+      "document": "Forensics, stego, and packet captures",
+      "title": "Magic bytes and Base64 alignment",
+      "tags": [
+        "magic bytes",
+        "base64",
+        "pcap",
+        "Wireshark",
+        "stego"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Magic bytes and Base64 alignment"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Format",
+            "Leading hex",
+            "Base64 prefix pattern"
+          ],
+          "rows": [
+            [
+              "PNG",
+              "`89 50 4E 47 0D 0A 1A 0A`",
+              "`^iVBORw0KGg[opqr]`"
+            ],
+            [
+              "JPEG",
+              "`FF D8 FF`",
+              "`^/9j/`"
+            ],
+            [
+              "ZIP local header",
+              "`50 4B 03 04`",
+              "`^UEsDB[A-P]`"
+            ],
+            [
+              "Gzip",
+              "`1F 8B`",
+              "`^H4[stuv]`"
+            ],
+            [
+              "DOS / PE",
+              "`4D 5A`",
+              "`^TV[opqr]`"
+            ],
+            [
+              "PDF",
+              "`25 50 44 46 2D`",
+              "`^JVBERi[0-3]`"
+            ],
+            [
+              "PCAPNG",
+              "`0A 0D 0D 0A`",
+              "`^Cg0NC[g-v]`"
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Magic bytes and Base64 alignment\n\n| Format | Leading hex | Base64 prefix pattern |\n| --- | --- | --- |\n| PNG | `89 50 4E 47 0D 0A 1A 0A` | `^iVBORw0KGg[opqr]` |\n| JPEG | `FF D8 FF` | `^/9j/` |\n| ZIP local header | `50 4B 03 04` | `^UEsDB[A-P]` |\n| Gzip | `1F 8B` | `^H4[stuv]` |\n| DOS / PE | `4D 5A` | `^TV[opqr]` |\n| PDF | `25 50 44 46 2D` | `^JVBERi[0-3]` |\n| PCAPNG | `0A 0D 0D 0A` | `^Cg0NC[g-v]` |\n\n- Three aligned bytes determine four Base64 characters.\n- Two aligned bytes determine two full characters and the upper four bits of the third. The third character has four possible values when a byte follows. A two-byte standalone input uses the zero-filled choice and one `=` padding character.\n- One trailing byte determines one full character and the upper two bits of the next. Match 16 possible values when scanning a longer stream.\n- These patterns start on a three-byte boundary. If the header sits inside a larger encoded buffer, decode the buffer and check byte offsets. Verify the file structure after any signature hit.\n\n",
+      "html": "<h3>Magic bytes and Base64 alignment</h3><table>\n<thead>\n<tr>\n<th>Format</th>\n<th>Leading hex</th>\n<th>Base64 prefix pattern</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>PNG</td>\n<td><code>89 50 4E 47 0D 0A 1A 0A</code></td>\n<td><code>^iVBORw0KGg[opqr]</code></td>\n</tr>\n<tr>\n<td>JPEG</td>\n<td><code>FF D8 FF</code></td>\n<td><code>^/9j/</code></td>\n</tr>\n<tr>\n<td>ZIP local header</td>\n<td><code>50 4B 03 04</code></td>\n<td><code>^UEsDB[A-P]</code></td>\n</tr>\n<tr>\n<td>Gzip</td>\n<td><code>1F 8B</code></td>\n<td><code>^H4[stuv]</code></td>\n</tr>\n<tr>\n<td>DOS / PE</td>\n<td><code>4D 5A</code></td>\n<td><code>^TV[opqr]</code></td>\n</tr>\n<tr>\n<td>PDF</td>\n<td><code>25 50 44 46 2D</code></td>\n<td><code>^JVBERi[0-3]</code></td>\n</tr>\n<tr>\n<td>PCAPNG</td>\n<td><code>0A 0D 0D 0A</code></td>\n<td><code>^Cg0NC[g-v]</code></td>\n</tr>\n</tbody></table>\n<ul>\n<li>Three aligned bytes determine four Base64 characters.</li>\n<li>Two aligned bytes determine two full characters and the upper four bits of the third. The third character has four possible values when a byte follows. A two-byte standalone input uses the zero-filled choice and one <code>=</code> padding character.</li>\n<li>One trailing byte determines one full character and the upper two bits of the next. Match 16 possible values when scanning a longer stream.</li>\n<li>These patterns start on a three-byte boundary. If the header sits inside a larger encoded buffer, decode the buffer and check byte offsets. Verify the file structure after any signature hit.</li>\n</ul>\n"
+    },
+    {
+      "id": "forensics-stego-and-packet-captures-wireshark-display-filters",
+      "document": "Forensics, stego, and packet captures",
+      "title": "Wireshark display filters",
+      "tags": [
+        "magic bytes",
+        "base64",
+        "pcap",
+        "Wireshark",
+        "stego"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Wireshark display filters"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Inspect",
+            "Display filter"
+          ],
+          "rows": [
+            [
+              "DNS requests",
+              "`dns.flags.response == 0 && dns.qry.name`"
+            ],
+            [
+              "HTTP methods and hosts",
+              "`http.request`"
+            ],
+            [
+              "TCP conversation",
+              "`tcp.stream == 0`"
+            ],
+            [
+              "Retransmissions",
+              "`tcp.analysis.retransmission`"
+            ],
+            [
+              "TLS server names when visible",
+              "`tls.handshake.extensions_server_name`"
+            ],
+            [
+              "ICMP traffic",
+              "`icmp || icmpv6`"
+            ]
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "tshark -n -r capture.pcapng -q -z io,phs\ntshark -n -r capture.pcapng -Y 'dns.flags.response == 0 && dns.qry.name' -T fields -e frame.time_epoch -e dns.qry.name"
+        }
+      ],
+      "text": "## Wireshark display filters\n\n| Inspect | Display filter |\n| --- | --- |\n| DNS requests | `dns.flags.response == 0 && dns.qry.name` |\n| HTTP methods and hosts | `http.request` |\n| TCP conversation | `tcp.stream == 0` |\n| Retransmissions | `tcp.analysis.retransmission` |\n| TLS server names when visible | `tls.handshake.extensions_server_name` |\n| ICMP traffic | `icmp \\|\\| icmpv6` |\n\n```sh\ntshark -n -r capture.pcapng -q -z io,phs\ntshark -n -r capture.pcapng -Y 'dns.flags.response == 0 && dns.qry.name' -T fields -e frame.time_epoch -e dns.qry.name\n```\n\n",
+      "html": "<h3>Wireshark display filters</h3><table>\n<thead>\n<tr>\n<th>Inspect</th>\n<th>Display filter</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>DNS requests</td>\n<td><code>dns.flags.response == 0 &amp;&amp; dns.qry.name</code></td>\n</tr>\n<tr>\n<td>HTTP methods and hosts</td>\n<td><code>http.request</code></td>\n</tr>\n<tr>\n<td>TCP conversation</td>\n<td><code>tcp.stream == 0</code></td>\n</tr>\n<tr>\n<td>Retransmissions</td>\n<td><code>tcp.analysis.retransmission</code></td>\n</tr>\n<tr>\n<td>TLS server names when visible</td>\n<td><code>tls.handshake.extensions_server_name</code></td>\n</tr>\n<tr>\n<td>ICMP traffic</td>\n<td><code>icmp || icmpv6</code></td>\n</tr>\n</tbody></table>\n<pre data-snippet=\"0\"><code>tshark -n -r capture.pcapng -q -z io,phs\ntshark -n -r capture.pcapng -Y 'dns.flags.response == 0 &amp;&amp; dns.qry.name' -T fields -e frame.time_epoch -e dns.qry.name</code></pre>"
+    },
+    {
+      "id": "forensics-stego-and-packet-captures-inspect-nested-archives",
+      "document": "Forensics, stego, and packet captures",
+      "title": "Inspect nested archives",
+      "tags": [
+        "magic bytes",
+        "base64",
+        "pcap",
+        "Wireshark",
+        "stego"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Inspect nested archives"
+        }
+      ],
+      "tables": [],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "7z l -slt -- outer.zip\nmkdir layer-1\n7z x -olayer-1 -- outer.zip\n7z l -slt -- layer-1/inner.7z"
+        }
+      ],
+      "text": "## Inspect nested archives\n\nList entries, declared sizes, link types, and destination paths for each layer. Use a fresh directory and a disk quota. Inspect the inner archive before extracting its contents.\n\n```sh\n7z l -slt -- outer.zip\nmkdir layer-1\n7z x -olayer-1 -- outer.zip\n7z l -slt -- layer-1/inner.7z\n```\n\n",
+      "html": "<h3>Inspect nested archives</h3><p>List entries, declared sizes, link types, and destination paths for each layer. Use a fresh directory and a disk quota. Inspect the inner archive before extracting its contents.</p>\n<pre data-snippet=\"0\"><code>7z l -slt -- outer.zip\nmkdir layer-1\n7z x -olayer-1 -- outer.zip\n7z l -slt -- layer-1/inner.7z</code></pre>"
+    }
+  ],
+  "Stego": [
+    {
+      "id": "forensics-stego-and-packet-captures-rgb-lsb-and-audio-checks",
+      "document": "Forensics, stego, and packet captures",
+      "title": "RGB, LSB, and audio checks",
+      "tags": [
+        "magic bytes",
+        "base64",
+        "pcap",
+        "Wireshark",
+        "stego"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "RGB, LSB, and audio checks"
+        }
+      ],
+      "tables": [],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "zsteg image.png\nsox audio.wav -n spectrogram -o spectrum.png\nsox audio.wav reversed.wav reverse"
+        }
+      ],
+      "text": "## RGB, LSB, and audio checks\n\n\n\n- **Image:** Inspect R, G, B, and alpha individually. Step through bit planes 0 to 7. For bit streams, record pixel order, channel order, and bit order. Preserve lossless pixels for LSB comparison.\n- **Container:** Check PNG chunk boundaries and trailing bytes after IEND. Inspect embedded thumbnails and frames before treating a single render as complete.\n- **Audio:** Compare channels in the waveform and spectrogram. Check reversed playback, time gaps, and repeated tone pairs. For sample LSB work, record PCM bit depth, byte order, and channel interleave.\n\n```sh\nzsteg image.png\nsox audio.wav -n spectrogram -o spectrum.png\nsox audio.wav reversed.wav reverse\n```\n",
+      "html": "<h3>RGB, LSB, and audio checks</h3><ul>\n<li><strong>Image:</strong> Inspect R, G, B, and alpha individually. Step through bit planes 0 to 7. For bit streams, record pixel order, channel order, and bit order. Preserve lossless pixels for LSB comparison.</li>\n<li><strong>Container:</strong> Check PNG chunk boundaries and trailing bytes after IEND. Inspect embedded thumbnails and frames before treating a single render as complete.</li>\n<li><strong>Audio:</strong> Compare channels in the waveform and spectrogram. Check reversed playback, time gaps, and repeated tone pairs. For sample LSB work, record PCM bit depth, byte order, and channel interleave.</li>\n</ul>\n<pre data-snippet=\"0\"><code>zsteg image.png\nsox audio.wav -n spectrogram -o spectrum.png\nsox audio.wav reversed.wav reverse</code></pre>"
+    }
+  ],
+  "Crypto": [
+    {
+      "id": "web-crypto-and-cli-reference-cipher-and-encoding-cues",
+      "document": "Web, crypto, and CLI reference",
+      "title": "Cipher and encoding cues",
+      "tags": [
+        "HTTP",
+        "SQLi",
+        "SSTI",
+        "JWT",
+        "CLI",
+        "CSV",
+        "ciphers"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Cipher and encoding cues"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Cue",
+            "Candidate",
+            "Verify offline"
+          ],
+          "rows": [
+            [
+              "Even-length text contains only hex digits",
+              "Hex encoding",
+              "Decode a sample and check for recognizable bytes"
+            ],
+            [
+              "Base64 alphabet with optional terminal padding",
+              "Base64 or Base64url",
+              "Decode with the matching alphabet and inspect the resulting bytes"
+            ],
+            [
+              "Word boundaries survive and letter frequencies shift",
+              "Caesar or simple substitution",
+              "Compare frequency ranks and repeated word shapes"
+            ],
+            [
+              "Periodicity in letter frequencies",
+              "Repeating-key classical cipher",
+              "Compare candidate periods and check against a known sample"
+            ],
+            [
+              "Repeated equal-sized blocks",
+              "Deterministic blocks, repeated records, or ECB",
+              "Compare record structure and inspect algorithm metadata"
+            ],
+            [
+              "Fixed-length hex digest",
+              "Hash, identifier, or random bytes",
+              "Confirm length and context against the producer's format"
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Cipher and encoding cues\n\n\n\n| Cue | Candidate | Verify offline |\n| --- | --- | --- |\n| Even-length text contains only hex digits | Hex encoding | Decode a sample and check for recognizable bytes |\n| Base64 alphabet with optional terminal padding | Base64 or Base64url | Decode with the matching alphabet and inspect the resulting bytes |\n| Word boundaries survive and letter frequencies shift | Caesar or simple substitution | Compare frequency ranks and repeated word shapes |\n| Periodicity in letter frequencies | Repeating-key classical cipher | Compare candidate periods and check against a known sample |\n| Repeated equal-sized blocks | Deterministic blocks, repeated records, or ECB | Compare record structure and inspect algorithm metadata |\n| Fixed-length hex digest | Hash, identifier, or random bytes | Confirm length and context against the producer's format |\n\n",
+      "html": "<h3>Cipher and encoding cues</h3><table>\n<thead>\n<tr>\n<th>Cue</th>\n<th>Candidate</th>\n<th>Verify offline</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Even-length text contains only hex digits</td>\n<td>Hex encoding</td>\n<td>Decode a sample and check for recognizable bytes</td>\n</tr>\n<tr>\n<td>Base64 alphabet with optional terminal padding</td>\n<td>Base64 or Base64url</td>\n<td>Decode with the matching alphabet and inspect the resulting bytes</td>\n</tr>\n<tr>\n<td>Word boundaries survive and letter frequencies shift</td>\n<td>Caesar or simple substitution</td>\n<td>Compare frequency ranks and repeated word shapes</td>\n</tr>\n<tr>\n<td>Periodicity in letter frequencies</td>\n<td>Repeating-key classical cipher</td>\n<td>Compare candidate periods and check against a known sample</td>\n</tr>\n<tr>\n<td>Repeated equal-sized blocks</td>\n<td>Deterministic blocks, repeated records, or ECB</td>\n<td>Compare record structure and inspect algorithm metadata</td>\n</tr>\n<tr>\n<td>Fixed-length hex digest</td>\n<td>Hash, identifier, or random bytes</td>\n<td>Confirm length and context against the producer&#39;s format</td>\n</tr>\n</tbody></table>\n"
+    }
+  ],
+  "Misc": [
+    {
+      "id": "web-crypto-and-cli-reference-decode-local-samples",
+      "document": "Web, crypto, and CLI reference",
+      "title": "Decode local samples",
+      "tags": [
+        "HTTP",
+        "SQLi",
+        "SSTI",
+        "JWT",
+        "CLI",
+        "CSV",
+        "ciphers"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Decode local samples"
+        }
+      ],
+      "tables": [],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "printf '%s' '68656c6c6f' | xxd -r -p\nprintf '%s' 'aGVsbG8=' | base64 -d"
+        }
+      ],
+      "text": "## Decode local samples\n\n\n\n```sh\nprintf '%s' '68656c6c6f' | xxd -r -p\nprintf '%s' 'aGVsbG8=' | base64 -d\n```\n",
+      "html": "<h3>Decode local samples</h3><pre data-snippet=\"0\"><code>printf '%s' '68656c6c6f' | xxd -r -p\nprintf '%s' 'aGVsbG8=' | base64 -d</code></pre>"
+    }
+  ],
+  "CVEs & History": [
+    {
+      "id": "osint-and-cyber-history-incidents-and-campaigns",
+      "document": "OSINT and cyber history",
+      "title": "Incidents and campaigns",
+      "tags": [
+        "CVE",
+        "history",
+        "attribution"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Incidents and campaigns"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Year",
+            "Event",
+            "Identifier or scope",
+            "Evidence or attribution"
+          ],
+          "rows": [
+            [
+              "1988",
+              "Morris worm",
+              "Networked Unix systems",
+              "Robert Tappan Morris was convicted. Outbreak records show resource exhaustion across affected hosts."
+            ],
+            [
+              "2010",
+              "Stuxnet",
+              "Siemens Step7 and industrial controllers",
+              "Publicly identified in 2010. Controller changes and Windows artifacts were central to analysis."
+            ],
+            [
+              "2016",
+              "Mirai",
+              "IoT botnet and DDoS",
+              "U.S. prosecutions identified three original operators. Later variants have separate operators."
+            ],
+            [
+              "2017",
+              "WannaCry / EternalBlue",
+              "MS17-010, CVE-2017-0144, SMBv1",
+              "The U.S. attributed WannaCry to North Korea. EternalBlue names the SMB exploit associated with propagation."
+            ],
+            [
+              "2017",
+              "NotPetya",
+              "Destructive malware seeded through M.E.Doc updates",
+              "U.S. charges attributed the operation to GRU officers associated with Sandworm."
+            ],
+            [
+              "2017",
+              "Equifax",
+              "Apache Struts, CVE-2017-5638",
+              "U.S. prosecutors charged four members of China's People's Liberation Army in 2020."
+            ],
+            [
+              "2020",
+              "SolarWinds Orion",
+              "Compromised software updates carrying SUNBURST",
+              "The U.S. attributed the campaign to Russia's SVR. Compare installed versions with vendor advisories and review downstream identity activity."
+            ],
+            [
+              "2023",
+              "MOVEit Transfer",
+              "CVE-2023-34362, SQL injection",
+              "CISA and FBI linked the campaign to CL0P. Review transfer logs and prioritize externally exposed instances."
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Incidents and campaigns\n\n| Year | Event | Identifier or scope | Evidence or attribution |\n| --- | --- | --- | --- |\n| 1988 | Morris worm | Networked Unix systems | Robert Tappan Morris was convicted. Outbreak records show resource exhaustion across affected hosts. |\n| 2010 | Stuxnet | Siemens Step7 and industrial controllers | Publicly identified in 2010. Controller changes and Windows artifacts were central to analysis. |\n| 2016 | Mirai | IoT botnet and DDoS | U.S. prosecutions identified three original operators. Later variants have separate operators. |\n| 2017 | WannaCry / EternalBlue | MS17-010, CVE-2017-0144, SMBv1 | The U.S. attributed WannaCry to North Korea. EternalBlue names the SMB exploit associated with propagation. |\n| 2017 | NotPetya | Destructive malware seeded through M.E.Doc updates | U.S. charges attributed the operation to GRU officers associated with Sandworm. |\n| 2017 | Equifax | Apache Struts, CVE-2017-5638 | U.S. prosecutors charged four members of China's People's Liberation Army in 2020. |\n| 2020 | SolarWinds Orion | Compromised software updates carrying SUNBURST | The U.S. attributed the campaign to Russia's SVR. Compare installed versions with vendor advisories and review downstream identity activity. |\n| 2023 | MOVEit Transfer | CVE-2023-34362, SQL injection | CISA and FBI linked the campaign to CL0P. Review transfer logs and prioritize externally exposed instances. |\n\n",
+      "html": "<h3>Incidents and campaigns</h3><table>\n<thead>\n<tr>\n<th>Year</th>\n<th>Event</th>\n<th>Identifier or scope</th>\n<th>Evidence or attribution</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>1988</td>\n<td>Morris worm</td>\n<td>Networked Unix systems</td>\n<td>Robert Tappan Morris was convicted. Outbreak records show resource exhaustion across affected hosts.</td>\n</tr>\n<tr>\n<td>2010</td>\n<td>Stuxnet</td>\n<td>Siemens Step7 and industrial controllers</td>\n<td>Publicly identified in 2010. Controller changes and Windows artifacts were central to analysis.</td>\n</tr>\n<tr>\n<td>2016</td>\n<td>Mirai</td>\n<td>IoT botnet and DDoS</td>\n<td>U.S. prosecutions identified three original operators. Later variants have separate operators.</td>\n</tr>\n<tr>\n<td>2017</td>\n<td>WannaCry / EternalBlue</td>\n<td>MS17-010, CVE-2017-0144, SMBv1</td>\n<td>The U.S. attributed WannaCry to North Korea. EternalBlue names the SMB exploit associated with propagation.</td>\n</tr>\n<tr>\n<td>2017</td>\n<td>NotPetya</td>\n<td>Destructive malware seeded through M.E.Doc updates</td>\n<td>U.S. charges attributed the operation to GRU officers associated with Sandworm.</td>\n</tr>\n<tr>\n<td>2017</td>\n<td>Equifax</td>\n<td>Apache Struts, CVE-2017-5638</td>\n<td>U.S. prosecutors charged four members of China&#39;s People&#39;s Liberation Army in 2020.</td>\n</tr>\n<tr>\n<td>2020</td>\n<td>SolarWinds Orion</td>\n<td>Compromised software updates carrying SUNBURST</td>\n<td>The U.S. attributed the campaign to Russia&#39;s SVR. Compare installed versions with vendor advisories and review downstream identity activity.</td>\n</tr>\n<tr>\n<td>2023</td>\n<td>MOVEit Transfer</td>\n<td>CVE-2023-34362, SQL injection</td>\n<td>CISA and FBI linked the campaign to CL0P. Review transfer logs and prioritize externally exposed instances.</td>\n</tr>\n</tbody></table>\n"
+    },
+    {
+      "id": "osint-and-cyber-history-vulnerability-lookup",
+      "document": "OSINT and cyber history",
+      "title": "Vulnerability lookup",
+      "tags": [
+        "CVE",
+        "history",
+        "attribution"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Vulnerability lookup"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Name",
+            "CVE",
+            "Affected surface",
+            "Defensive check"
+          ],
+          "rows": [
+            [
+              "Heartbleed",
+              "CVE-2014-0160",
+              "OpenSSL TLS heartbeat bounds handling",
+              "Compare installed builds with patched releases. Assess certificate and secret exposure."
+            ],
+            [
+              "Shellshock",
+              "CVE-2014-6271",
+              "Bash environment function parsing",
+              "Inventory Bash builds and services that pass untrusted input through the environment."
+            ],
+            [
+              "Dirty COW",
+              "CVE-2016-5195",
+              "Linux kernel copy-on-write race",
+              "Check the running kernel against the distribution's security advisory and reboot into the fixed build."
+            ],
+            [
+              "ProxyLogon",
+              "CVE-2021-26855",
+              "Exchange server-side request forgery",
+              "Review Exchange patch levels and historical web logs. Treat associated Exchange flaws as distinct CVEs."
+            ],
+            [
+              "Log4Shell",
+              "CVE-2021-44228",
+              "Apache Log4j 2 JNDI lookup handling",
+              "Inventory runtime and embedded JARs. Check advisory guidance for the installed Java and Log4j versions."
+            ],
+            [
+              "XZ Utils",
+              "CVE-2024-3094",
+              "Backdoored upstream 5.6.0 and 5.6.1 release tarballs",
+              "Compare installed library packages with distribution advisories and check whether affected builds reached deployed hosts."
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Vulnerability lookup\n\n| Name | CVE | Affected surface | Defensive check |\n| --- | --- | --- | --- |\n| Heartbleed | CVE-2014-0160 | OpenSSL TLS heartbeat bounds handling | Compare installed builds with patched releases. Assess certificate and secret exposure. |\n| Shellshock | CVE-2014-6271 | Bash environment function parsing | Inventory Bash builds and services that pass untrusted input through the environment. |\n| Dirty COW | CVE-2016-5195 | Linux kernel copy-on-write race | Check the running kernel against the distribution's security advisory and reboot into the fixed build. |\n| ProxyLogon | CVE-2021-26855 | Exchange server-side request forgery | Review Exchange patch levels and historical web logs. Treat associated Exchange flaws as distinct CVEs. |\n| Log4Shell | CVE-2021-44228 | Apache Log4j 2 JNDI lookup handling | Inventory runtime and embedded JARs. Check advisory guidance for the installed Java and Log4j versions. |\n| XZ Utils | CVE-2024-3094 | Backdoored upstream 5.6.0 and 5.6.1 release tarballs | Compare installed library packages with distribution advisories and check whether affected builds reached deployed hosts. |\n\nUse CVE IDs and vendor advisories to match affected versions. Record who made an attribution claim and when they made it. Track malware families and operators separately.\n\n",
+      "html": "<h3>Vulnerability lookup</h3><table>\n<thead>\n<tr>\n<th>Name</th>\n<th>CVE</th>\n<th>Affected surface</th>\n<th>Defensive check</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Heartbleed</td>\n<td>CVE-2014-0160</td>\n<td>OpenSSL TLS heartbeat bounds handling</td>\n<td>Compare installed builds with patched releases. Assess certificate and secret exposure.</td>\n</tr>\n<tr>\n<td>Shellshock</td>\n<td>CVE-2014-6271</td>\n<td>Bash environment function parsing</td>\n<td>Inventory Bash builds and services that pass untrusted input through the environment.</td>\n</tr>\n<tr>\n<td>Dirty COW</td>\n<td>CVE-2016-5195</td>\n<td>Linux kernel copy-on-write race</td>\n<td>Check the running kernel against the distribution&#39;s security advisory and reboot into the fixed build.</td>\n</tr>\n<tr>\n<td>ProxyLogon</td>\n<td>CVE-2021-26855</td>\n<td>Exchange server-side request forgery</td>\n<td>Review Exchange patch levels and historical web logs. Treat associated Exchange flaws as distinct CVEs.</td>\n</tr>\n<tr>\n<td>Log4Shell</td>\n<td>CVE-2021-44228</td>\n<td>Apache Log4j 2 JNDI lookup handling</td>\n<td>Inventory runtime and embedded JARs. Check advisory guidance for the installed Java and Log4j versions.</td>\n</tr>\n<tr>\n<td>XZ Utils</td>\n<td>CVE-2024-3094</td>\n<td>Backdoored upstream 5.6.0 and 5.6.1 release tarballs</td>\n<td>Compare installed library packages with distribution advisories and check whether affected builds reached deployed hosts.</td>\n</tr>\n</tbody></table>\n<p>Use CVE IDs and vendor advisories to match affected versions. Record who made an attribution claim and when they made it. Track malware families and operators separately.</p>\n"
+    },
+    {
+      "id": "osint-and-cyber-history-actor-and-campaign-names",
+      "document": "OSINT and cyber history",
+      "title": "Actor and campaign names",
+      "tags": [
+        "CVE",
+        "history",
+        "attribution"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Actor and campaign names"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Name",
+            "Context"
+          ],
+          "rows": [
+            [
+              "Sandworm",
+              "Public reporting associates the name with Russia's GRU and the NotPetya campaign."
+            ],
+            [
+              "Russia's SVR",
+              "The U.S. named this service in its SolarWinds attribution."
+            ],
+            [
+              "CL0P",
+              "The name used by CISA and FBI for the MOVEit extortion campaign."
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Actor and campaign names\n\n| Name | Context |\n| --- | --- |\n| Sandworm | Public reporting associates the name with Russia's GRU and the NotPetya campaign. |\n| Russia's SVR | The U.S. named this service in its SolarWinds attribution. |\n| CL0P | The name used by CISA and FBI for the MOVEit extortion campaign. |\n\n",
+      "html": "<h3>Actor and campaign names</h3><table>\n<thead>\n<tr>\n<th>Name</th>\n<th>Context</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Sandworm</td>\n<td>Public reporting associates the name with Russia&#39;s GRU and the NotPetya campaign.</td>\n</tr>\n<tr>\n<td>Russia&#39;s SVR</td>\n<td>The U.S. named this service in its SolarWinds attribution.</td>\n</tr>\n<tr>\n<td>CL0P</td>\n<td>The name used by CISA and FBI for the MOVEit extortion campaign.</td>\n</tr>\n</tbody></table>\n"
+    }
+  ],
+  "Playbooks": [
+    {
+      "id": "first-pass-artifact-triage-identify-the-file",
+      "document": "First-pass artifact triage",
+      "title": "Identify the file",
+      "tags": [
+        "triage",
+        "signatures",
+        "artifacts"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Identify the file"
+        }
+      ],
+      "tables": [],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "sha256sum -- input/artifact.bin",
+          "recipe": "sha256"
+        },
+        {
+          "language": "sh",
+          "text": "file -b -- input/artifact.bin",
+          "recipe": "file"
+        },
+        {
+          "language": "sh",
+          "text": "xxd -l 128 input/artifact.bin",
+          "recipe": "hex"
+        }
+      ],
+      "text": "## Identify the file\n\nHash the original and work on a copy. Compare the extension, detected format, and header bytes. Run buttons use the active triage job's original upload. For manual commands, replace `input/artifact.bin` with the relative path of your copy.\n\n```sh run=sha256\nsha256sum -- input/artifact.bin\n```\n\n```sh run=file\nfile -b -- input/artifact.bin\n```\n\n```sh run=hex\nxxd -l 128 input/artifact.bin\n```\n\n",
+      "html": "<h3>Identify the file</h3><p>Hash the original and work on a copy. Compare the extension, detected format, and header bytes. Run buttons use the active triage job&#39;s original upload. For manual commands, replace <code>input/artifact.bin</code> with the relative path of your copy.</p>\n<pre data-snippet=\"0\"><code>sha256sum -- input/artifact.bin</code></pre><pre data-snippet=\"1\"><code>file -b -- input/artifact.bin</code></pre><pre data-snippet=\"2\"><code>xxd -l 128 input/artifact.bin</code></pre>"
+    },
+    {
+      "id": "first-pass-artifact-triage-match-the-signal-to-the-next-check",
+      "document": "First-pass artifact triage",
+      "title": "Match the signal to the next check",
+      "tags": [
+        "triage",
+        "signatures",
+        "artifacts"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Match the signal to the next check"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Signal",
+            "Check",
+            "Follow-up"
+          ],
+          "rows": [
+            [
+              "Extension and header disagree",
+              "Compare `file` with `xxd` and check offsets",
+              "Rename a working copy only after validating the container"
+            ],
+            [
+              "Image with odd dimensions, palette, or alpha",
+              "Run `exiftool` and inspect channels",
+              "Check frame count, unused palette entries, and bytes after the end marker"
+            ],
+            [
+              "PDF with little selectable text",
+              "Compare `pdfinfo` and `pdftotext`",
+              "Check attachments and whether pages are scanned images"
+            ],
+            [
+              "Archive with unexpected size or nesting",
+              "List entries and uncompressed sizes",
+              "Check absolute paths, parent references, and symlinks before extracting"
+            ],
+            [
+              "Capture with repeated bursts",
+              "Compare protocol and conversation summaries",
+              "Sort by timestamp and examine packet lengths, gaps, and retransmits"
+            ],
+            [
+              "Filesystem image",
+              "List partitions with `mmls`",
+              "Record the sector size and partition start before using `fls`"
+            ],
+            [
+              "Executable or macro document",
+              "Inspect headers, metadata, and printable strings",
+              "Keep the original inert and record offsets for any evidence"
+            ],
+            [
+              "Printable text with periodic separators",
+              "Inspect line endings, alphabet, and record length",
+              "Try decoding a small sample, then validate the resulting header"
+            ]
+          ]
+        }
+      ],
+      "commands": [],
+      "text": "## Match the signal to the next check\n\n| Signal | Check | Follow-up |\n| --- | --- | --- |\n| Extension and header disagree | Compare `file` with `xxd` and check offsets | Rename a working copy only after validating the container |\n| Image with odd dimensions, palette, or alpha | Run `exiftool` and inspect channels | Check frame count, unused palette entries, and bytes after the end marker |\n| PDF with little selectable text | Compare `pdfinfo` and `pdftotext` | Check attachments and whether pages are scanned images |\n| Archive with unexpected size or nesting | List entries and uncompressed sizes | Check absolute paths, parent references, and symlinks before extracting |\n| Capture with repeated bursts | Compare protocol and conversation summaries | Sort by timestamp and examine packet lengths, gaps, and retransmits |\n| Filesystem image | List partitions with `mmls` | Record the sector size and partition start before using `fls` |\n| Executable or macro document | Inspect headers, metadata, and printable strings | Keep the original inert and record offsets for any evidence |\n| Printable text with periodic separators | Inspect line endings, alphabet, and record length | Try decoding a small sample, then validate the resulting header |\n",
+      "html": "<h3>Match the signal to the next check</h3><table>\n<thead>\n<tr>\n<th>Signal</th>\n<th>Check</th>\n<th>Follow-up</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Extension and header disagree</td>\n<td>Compare <code>file</code> with <code>xxd</code> and check offsets</td>\n<td>Rename a working copy only after validating the container</td>\n</tr>\n<tr>\n<td>Image with odd dimensions, palette, or alpha</td>\n<td>Run <code>exiftool</code> and inspect channels</td>\n<td>Check frame count, unused palette entries, and bytes after the end marker</td>\n</tr>\n<tr>\n<td>PDF with little selectable text</td>\n<td>Compare <code>pdfinfo</code> and <code>pdftotext</code></td>\n<td>Check attachments and whether pages are scanned images</td>\n</tr>\n<tr>\n<td>Archive with unexpected size or nesting</td>\n<td>List entries and uncompressed sizes</td>\n<td>Check absolute paths, parent references, and symlinks before extracting</td>\n</tr>\n<tr>\n<td>Capture with repeated bursts</td>\n<td>Compare protocol and conversation summaries</td>\n<td>Sort by timestamp and examine packet lengths, gaps, and retransmits</td>\n</tr>\n<tr>\n<td>Filesystem image</td>\n<td>List partitions with <code>mmls</code></td>\n<td>Record the sector size and partition start before using <code>fls</code></td>\n</tr>\n<tr>\n<td>Executable or macro document</td>\n<td>Inspect headers, metadata, and printable strings</td>\n<td>Keep the original inert and record offsets for any evidence</td>\n</tr>\n<tr>\n<td>Printable text with periodic separators</td>\n<td>Inspect line endings, alphabet, and record length</td>\n<td>Try decoding a small sample, then validate the resulting header</td>\n</tr>\n</tbody></table>\n"
+    }
+  ]
+}
