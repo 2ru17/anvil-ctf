@@ -135,6 +135,7 @@ export function ForensicsView({
         <AudioStegoLab
           activeJob={activeJob}
           incomingFileRef={incomingPayload?.subTab === 'audio' ? routedFileRef : undefined}
+          onSendTo={onSendTo}
         />
       )}
 
