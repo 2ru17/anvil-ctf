@@ -11,6 +11,7 @@ export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 't
 export type SendToSubTab =
   | 'bitplanes'
   | 'visual-crypto'
+  | 'structure'
   | 'audio'
   | 'archive'
   | 'pcap'

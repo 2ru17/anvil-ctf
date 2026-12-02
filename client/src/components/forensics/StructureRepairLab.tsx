@@ -1,0 +1,675 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileUp,
+  Loader2,
+  RefreshCw,
+  Search,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  buildJobFileRef,
+  fetchLocalApi,
+  uploadTriageFile,
+} from '../../lib/apiClient';
+import { formatBytes } from '../../lib/clipboard';
+import {
+  bruteForcePngDimensionsAsync,
+  buildRepairedPng,
+  parsePngStructure,
+  type DimensionCandidate,
+} from '../../lib/imageStructure';
+import type { SendToFileRef, SendToSubTab, TriageJob, WorkbenchTabId } from '../../types/api';
+
+interface StructureRepairLabProps {
+  activeJob: TriageJob | null;
+  incomingFileRef?: SendToFileRef;
+  onOpenTriageJob: (job: TriageJob) => void;
+  onSendTo: (
+    targetTab: WorkbenchTabId,
+    payload: string,
+    label?: string,
+    options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+  ) => void;
+}
+
+interface LoadedSourceMeta {
+  name: string;
+  jobRef?: { jobId: string; relativePath: string };
+}
+
+function triggerBytesDownload(bytes: Uint8Array, filename: string, mime = 'application/octet-stream') {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function formatHex32(val: number): string {
+  return `0x${(val >>> 0).toString(16).padStart(8, '0').toUpperCase()}`;
+}
+
+export function StructureRepairLab({
+  activeJob,
+  incomingFileRef,
+  onOpenTriageJob,
+}: StructureRepairLabProps) {
+  const [rawBytes, setRawBytes] = useState<Uint8Array | null>(null);
+  const [sourceMeta, setSourceMeta] = useState<LoadedSourceMeta | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [maxWidth, setMaxWidth] = useState(4096);
+  const [maxHeight, setMaxHeight] = useState(4096);
+  const [manualWidth, setManualWidth] = useState('');
+  const [manualHeight, setManualHeight] = useState('');
+  const [appliedDims, setAppliedDims] = useState<{ width: number; height: number } | null>(null);
+
+  const [bruting, setBruting] = useState(false);
+  const [bruteProgress, setBruteProgress] = useState(0);
+  const [candidates, setCandidates] = useState<DimensionCandidate[]>([]);
+  const [bruteCompleted, setBruteCompleted] = useState(false);
+
+  const [sendingRepaired, setSendingRepaired] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoKeyRef = useRef<string | null>(null);
+  const bruteAbortRef = useRef<AbortController | null>(null);
+
+  const loadFromJobRef = useCallback(
+    async (jobId: string, relativePath: string, name: string, key: string) => {
+      bruteAbortRef.current?.abort();
+      setLoading(true);
+      setErrorMsg(null);
+      setCandidates([]);
+      setBruteCompleted(false);
+      setAppliedDims(null);
+      try {
+        const ref = buildJobFileRef(jobId, relativePath, name);
+        const res = await fetchLocalApi(ref.downloadUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        setRawBytes(buf);
+        setSourceMeta({ name, jobRef: { jobId, relativePath } });
+        lastAutoKeyRef.current = key;
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to load artifact');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      bruteAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (incomingFileRef) {
+      const key = `ref:${incomingFileRef.jobId}:${incomingFileRef.relativePath}`;
+      if (lastAutoKeyRef.current !== key) {
+        void loadFromJobRef(
+          incomingFileRef.jobId,
+          incomingFileRef.relativePath,
+          incomingFileRef.name,
+          key,
+        );
+      }
+      return;
+    }
+
+    if (
+      activeJob &&
+      (activeJob.identity.domainTags.includes('image') ||
+        /\.(png|jpe?g)$/i.test(activeJob.identity.sanitizedName))
+    ) {
+      const key = `job:${activeJob.jobId}`;
+      if (lastAutoKeyRef.current !== key) {
+        void loadFromJobRef(
+          activeJob.jobId,
+          activeJob.inputRelativePath,
+          activeJob.identity.sanitizedName,
+          key,
+        );
+      }
+    }
+  }, [activeJob, incomingFileRef, loadFromJobRef]);
+
+  function handleLocalFile(file: File | undefined) {
+    if (!file) return;
+    bruteAbortRef.current?.abort();
+    setLoading(true);
+    setErrorMsg(null);
+    setCandidates([]);
+    setBruteCompleted(false);
+    setAppliedDims(null);
+    void file
+      .arrayBuffer()
+      .then((buf) => {
+        setRawBytes(new Uint8Array(buf));
+        setSourceMeta({ name: file.name });
+        lastAutoKeyRef.current = `local:${file.name}:${file.size}`;
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to read file');
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }
+
+  const structure = useMemo(() => {
+    if (!rawBytes) return null;
+    return parsePngStructure(rawBytes);
+  }, [rawBytes]);
+
+  useEffect(() => {
+    if (structure?.format === 'png' && structure.ihdr) {
+      setManualWidth(String(structure.ihdr.width));
+      setManualHeight(String(structure.ihdr.height));
+      setAppliedDims(null);
+    }
+  }, [structure]);
+
+  const repairedPngBytes = useMemo(() => {
+    if (!rawBytes || structure?.format !== 'png' || !structure.ihdr) return null;
+    const dims = appliedDims ?? {
+      width: structure.ihdr.width,
+      height: structure.ihdr.height,
+    };
+    return buildRepairedPng(rawBytes, structure.ihdr.dataOffset, dims.width, dims.height);
+  }, [rawBytes, structure, appliedDims]);
+
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    if (repairedPngBytes) {
+      const copy = new Uint8Array(repairedPngBytes.byteLength);
+      copy.set(repairedPngBytes);
+      url = URL.createObjectURL(new Blob([copy.buffer], { type: 'image/png' }));
+      setPreviewUrl(url);
+    } else {
+      setPreviewUrl(null);
+    }
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [repairedPngBytes, rawBytes, structure]);
+
+  async function handleBruteForce() {
+    if (structure?.format !== 'png' || !structure.ihdr) return;
+    bruteAbortRef.current?.abort();
+    const controller = new AbortController();
+    bruteAbortRef.current = controller;
+
+    setBruting(true);
+    setBruteProgress(0);
+    setBruteCompleted(false);
+    setCandidates([]);
+    setErrorMsg(null);
+
+    try {
+      const matches = await bruteForcePngDimensionsAsync({
+        tail5Bytes: structure.ihdr.tail5Bytes,
+        storedCrc: structure.ihdr.storedCrc,
+        currentWidth: structure.ihdr.width,
+        currentHeight: structure.ihdr.height,
+        maxWidth,
+        maxHeight,
+        onProgress: setBruteProgress,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setCandidates(matches);
+        setBruteCompleted(true);
+        if (matches[0]) {
+          setAppliedDims({ width: matches[0].width, height: matches[0].height });
+          setManualWidth(String(matches[0].width));
+          setManualHeight(String(matches[0].height));
+        }
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setErrorMsg(err instanceof Error ? err.message : 'Brute-force failed');
+      }
+    } finally {
+      if (bruteAbortRef.current === controller) {
+        bruteAbortRef.current = null;
+      }
+      setBruting(false);
+    }
+  }
+
+  function handleApplyManualDims(e: React.FormEvent) {
+    e.preventDefault();
+    const w = Number.parseInt(manualWidth, 10);
+    const h = Number.parseInt(manualHeight, 10);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1 || w > 65_535 || h > 65_535) {
+      setErrorMsg('Width and height must be integers between 1 and 65535.');
+      return;
+    }
+    setErrorMsg(null);
+    setAppliedDims({ width: w, height: h });
+  }
+
+  async function handleSendRepairedToTriage() {
+    if (!repairedPngBytes || !sourceMeta) return;
+    setSendingRepaired(true);
+    setErrorMsg(null);
+    try {
+      const stem = sourceMeta.name.replace(/\.png$/i, '') || 'image';
+      const copy = new Uint8Array(repairedPngBytes.byteLength);
+      copy.set(repairedPngBytes);
+      const file = new File([copy.buffer], `${stem}_repaired.png`, { type: 'image/png' });
+      const newJob = await uploadTriageFile(file);
+      onOpenTriageJob(newJob);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to upload repaired PNG');
+    } finally {
+      setSendingRepaired(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+          <div className="flex items-center gap-2">
+            <Wrench className="h-4 w-4 text-accent" />
+            <div>
+              <h2 className="text-sm font-semibold text-ink">
+                PNG / JPEG Structure &amp; Dimension Repairer
+              </h2>
+              <p className="text-xs text-muted">
+                Inspect PNG chunks and CRC32 checksums, brute-force corrupted IHDR dimensions, and carve trailing data past IEND or JPEG EOI.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {activeJob && (
+              <button
+                type="button"
+                onClick={() =>
+                  void loadFromJobRef(
+                    activeJob.jobId,
+                    activeJob.inputRelativePath,
+                    activeJob.identity.sanitizedName,
+                    `manual:${activeJob.jobId}:${Date.now()}`,
+                  )
+                }
+                className="tactical-transition rounded border border-border bg-canvas px-2.5 py-1.5 text-xs text-ink hover:border-accent/50 hover:text-accent"
+              >
+                Load Active Job ({activeJob.identity.sanitizedName})
+              </button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+              className="hidden"
+              onChange={(e) => {
+                handleLocalFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="tactical-transition inline-flex items-center gap-1.5 rounded border border-accent/50 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              Load PNG / JPEG
+            </button>
+          </div>
+        </div>
+
+        {loading && (
+          <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted">
+            <Loader2 className="h-4 w-4 animate-spin text-accent" />
+            Parsing binary image structure...
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="flex items-center gap-2 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {!loading && !rawBytes && (
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleLocalFile(e.dataTransfer.files?.[0]);
+            }}
+            className="rounded border border-dashed border-border bg-canvas/50 py-10 text-center text-xs text-muted"
+          >
+            Drop a <code className="font-mono text-ink">.png</code> or{' '}
+            <code className="font-mono text-ink">.jpg</code> file here, or send an artifact from Triage.
+          </div>
+        )}
+
+        {!loading && rawBytes && !structure && (
+          <div className="rounded border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            File <span className="font-mono text-ink">{sourceMeta?.name}</span> ({formatBytes(rawBytes.length)}) does not start with a PNG (`89 50 4E 47`) or JPEG (`FF D8`) header. Repair its magic bytes first in Triage -&gt; Hex &amp; Signatures.
+          </div>
+        )}
+
+        {!loading && rawBytes && structure && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-canvas px-3 py-2 font-mono text-xs">
+              <span className="font-semibold text-ink">{sourceMeta?.name}</span>
+              <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] uppercase text-accent">
+                {structure.format}
+              </span>
+              <span className="tabular-nums text-muted">{formatBytes(rawBytes.length)} ({rawBytes.length} B)</span>
+              {structure.format === 'png' && structure.ihdr && (
+                <span className="text-ink">
+                  IHDR: {structure.ihdr.width}x{structure.ihdr.height}
+                </span>
+              )}
+            </div>
+
+            {/* PNG IHDR Dimension Brute-Forcer & Live Repair */}
+            {structure.format === 'png' && structure.ihdr && (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <div className="rounded border border-border bg-canvas p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-mono font-semibold text-ink">
+                        IHDR Dimension Repair &amp; CRC32 Brute-Force
+                      </span>
+                      {structure.ihdr.crcValid ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                          <CheckCircle2 className="h-3 w-3" />
+                          IHDR CRC OK
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded bg-red-500/20 px-1.5 py-0.5 font-mono text-[10px] text-red-300">
+                          <AlertTriangle className="h-3 w-3" />
+                          IHDR CRC MISMATCH
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[11px] text-muted">
+                      Stored {formatHex32(structure.ihdr.storedCrc)} vs{' '}
+                      {formatHex32(structure.ihdr.computedCrc)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-2 text-xs">
+                    <label className="space-y-1">
+                      <span className="block font-mono text-[10px] uppercase text-muted">
+                        Max Width
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={16384}
+                        value={maxWidth}
+                        onChange={(e) =>
+                          setMaxWidth(
+                            Math.max(1, Math.min(16_384, Number.parseInt(e.target.value || '4096', 10) || 4096)),
+                          )
+                        }
+                        className="w-24 rounded border border-border bg-surface px-2 py-1 font-mono text-xs tabular-nums text-ink"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-mono text-[10px] uppercase text-muted">
+                        Max Height
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={16384}
+                        value={maxHeight}
+                        onChange={(e) =>
+                          setMaxHeight(
+                            Math.max(1, Math.min(16_384, Number.parseInt(e.target.value || '4096', 10) || 4096)),
+                          )
+                        }
+                        className="w-24 rounded border border-border bg-surface px-2 py-1 font-mono text-xs tabular-nums text-ink"
+                      />
+                    </label>
+                    {!bruting ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleBruteForce()}
+                        className="tactical-transition inline-flex items-center gap-1.5 rounded border border-accent/50 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25"
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                        Brute-Force IHDR CRC32
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => bruteAbortRef.current?.abort()}
+                        className="inline-flex items-center gap-1 rounded border border-red-500/50 bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-300"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Cancel ({bruteProgress}%)
+                      </button>
+                    )}
+                  </div>
+
+                  {bruting && (
+                    <div className="h-1.5 w-full overflow-hidden rounded bg-surface">
+                      <div
+                        className="h-full bg-accent transition-all"
+                        style={{ width: `${bruteProgress}%` }}
+                      />
+                    </div>
+                  )}
+
+                  {bruteCompleted && (
+                    <div className="space-y-1.5 text-xs">
+                      <div className="font-mono text-[11px] text-muted">
+                        {candidates.length > 0
+                          ? `Matched ${candidates.length} (width x height) candidate(s):`
+                          : `No dimensions within 1..${maxWidth} x 1..${maxHeight} matched stored IHDR CRC32.`}
+                      </div>
+                      {candidates.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {candidates.map((cand) => {
+                            const selected =
+                              appliedDims?.width === cand.width &&
+                              appliedDims?.height === cand.height;
+                            return (
+                              <button
+                                key={`${cand.width}x${cand.height}`}
+                                type="button"
+                                onClick={() => {
+                                  setAppliedDims({ width: cand.width, height: cand.height });
+                                  setManualWidth(String(cand.width));
+                                  setManualHeight(String(cand.height));
+                                }}
+                                className={`rounded border px-2 py-1 font-mono text-xs ${
+                                  selected
+                                    ? 'border-accent bg-accent/20 font-semibold text-accent'
+                                    : 'border-border bg-surface text-ink hover:border-accent/50'
+                                }`}
+                              >
+                                {cand.width} x {cand.height}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={handleApplyManualDims}
+                    className="flex flex-wrap items-end gap-2 border-t border-border/70 pt-2.5 text-xs"
+                  >
+                    <label className="space-y-1">
+                      <span className="block font-mono text-[10px] uppercase text-muted">
+                        Manual Width
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={manualWidth}
+                        onChange={(e) => setManualWidth(e.target.value)}
+                        className="w-24 rounded border border-border bg-surface px-2 py-1 font-mono text-xs tabular-nums text-ink"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-mono text-[10px] uppercase text-muted">
+                        Manual Height
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={manualHeight}
+                        onChange={(e) => setManualHeight(e.target.value)}
+                        className="w-24 rounded border border-border bg-surface px-2 py-1 font-mono text-xs tabular-nums text-ink"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="rounded border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink hover:border-accent/50 hover:text-accent"
+                    >
+                      Apply &amp; Preview
+                    </button>
+                  </form>
+                </div>
+
+                {/* Live Repaired Preview */}
+                <div className="rounded border border-border bg-canvas p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs">
+                    <span className="font-mono font-semibold text-ink">
+                      Live Image Preview ({appliedDims ? `${appliedDims.width}x${appliedDims.height}` : `${structure.ihdr.width}x${structure.ihdr.height}`})
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {repairedPngBytes && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerBytesDownload(
+                                repairedPngBytes,
+                                `${sourceMeta?.name.replace(/\.png$/i, '') || 'image'}_repaired.png`,
+                                'image/png',
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] text-ink hover:border-accent/50"
+                          >
+                            <Download className="h-3 w-3" />
+                            Download Repaired
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sendingRepaired}
+                            onClick={() => void handleSendRepairedToTriage()}
+                            className="inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
+                          >
+                            {sendingRepaired ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            Send to Triage
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex min-h-44 items-center justify-center overflow-auto rounded border border-border/80 bg-surface/40 p-2">
+                    {previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt="Repaired PNG preview"
+                        className="max-h-72 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs text-muted">Preview unavailable</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* PNG Chunks Table */}
+            {structure.format === 'png' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono font-semibold uppercase tracking-wider text-muted">
+                    PNG Chunks ({structure.chunks.length})
+                    {structure.truncated ? ' (truncated chunk stream detected)' : ''}
+                  </span>
+                </div>
+                <div className="max-h-72 overflow-auto rounded border border-border bg-canvas">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="sticky top-0 bg-surface text-[11px] text-muted">
+                      <tr className="border-b border-border">
+                        <th className="px-2.5 py-1.5">#</th>
+                        <th className="px-2.5 py-1.5">Offset</th>
+                        <th className="px-2.5 py-1.5">Type</th>
+                        <th className="px-2.5 py-1.5">Length</th>
+                        <th className="px-2.5 py-1.5">Stored CRC</th>
+                        <th className="px-2.5 py-1.5">Computed CRC</th>
+                        <th className="px-2.5 py-1.5">CRC Status</th>
+                        <th className="px-2.5 py-1.5">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {structure.chunks.map((chunk) => (
+                        <tr key={`${chunk.index}-${chunk.offset}`} className="hover:bg-subtle/40">
+                          <td className="px-2.5 py-1 tabular-nums text-muted">{chunk.index}</td>
+                          <td className="px-2.5 py-1 tabular-nums text-muted">
+                            0x{chunk.offset.toString(16).toUpperCase()}
+                          </td>
+                          <td className="px-2.5 py-1 font-semibold text-accent">{chunk.type}</td>
+                          <td className="px-2.5 py-1 tabular-nums text-ink">{chunk.length}</td>
+                          <td className="px-2.5 py-1 tabular-nums text-muted">
+                            {formatHex32(chunk.storedCrc)}
+                          </td>
+                          <td className="px-2.5 py-1 tabular-nums text-muted">
+                            {formatHex32(chunk.computedCrc)}
+                          </td>
+                          <td className="px-2.5 py-1">
+                            {chunk.crcValid ? (
+                              <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent">
+                                OK
+                              </span>
+                            ) : (
+                              <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] text-red-300">
+                                MISMATCH
+                              </span>
+                            )}
+                          </td>
+                          <td className="max-w-sm truncate px-2.5 py-1 text-ink">
+                            {chunk.details || '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

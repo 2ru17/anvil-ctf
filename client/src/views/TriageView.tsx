@@ -58,6 +58,7 @@ interface FileRouteTarget {
 
 const FILE_ROUTE_TARGETS: FileRouteTarget[] = [
   { label: 'Bit-Plane Lab', shortLabel: 'Bit-Plane', tab: 'forensics', subTab: 'bitplanes' },
+  { label: 'Structure Repair', shortLabel: 'Structure', tab: 'forensics', subTab: 'structure' },
   { label: 'Audio Lab', shortLabel: 'Audio', tab: 'forensics', subTab: 'audio' },
   { label: 'PCAP Inspector', shortLabel: 'PCAP', tab: 'forensics', subTab: 'pcap' },
   { label: 'Archive Probe', shortLabel: 'Archive', tab: 'forensics', subTab: 'archive' },

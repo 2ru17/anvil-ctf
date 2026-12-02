@@ -5,11 +5,13 @@ import {
   Image as ImageIcon,
   Layers,
   Network,
+  Wrench,
 } from 'lucide-react';
 import { ArchiveLayerProbe } from '../components/forensics/ArchiveLayerProbe';
 import { AudioStegoLab } from '../components/forensics/AudioStegoLab';
 import { ImageBitPlanesLab } from '../components/forensics/ImageBitPlanesLab';
 import { PcapInspectorLab } from '../components/forensics/PcapInspectorLab';
+import { StructureRepairLab } from '../components/forensics/StructureRepairLab';
 import { VisualCryptoLab } from '../components/forensics/VisualCryptoLab';
 import type {
   HealthResponse,
@@ -36,11 +38,12 @@ interface ForensicsViewProps {
   ) => void;
 }
 
-type ForensicsSubTab = 'bitplanes' | 'visual-crypto' | 'audio' | 'archive' | 'pcap';
+type ForensicsSubTab = 'bitplanes' | 'visual-crypto' | 'structure' | 'audio' | 'archive' | 'pcap';
 
 export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageIcon }[] = [
   { id: 'bitplanes', label: 'Image Bit-Planes', icon: ImageIcon },
   { id: 'visual-crypto', label: 'Visual Crypto Combiner', icon: Layers },
+  { id: 'structure', label: 'Structure Repair', icon: Wrench },
   { id: 'audio', label: 'Audio Stego', icon: FileAudio },
   { id: 'archive', label: 'Archive Layer Probe', icon: FolderArchive },
   { id: 'pcap', label: 'Network / PCAP', icon: Network },
@@ -62,6 +65,7 @@ export function ForensicsView({
     if (
       incomingPayload.subTab === 'bitplanes' ||
       incomingPayload.subTab === 'visual-crypto' ||
+      incomingPayload.subTab === 'structure' ||
       incomingPayload.subTab === 'audio' ||
       incomingPayload.subTab === 'archive' ||
       incomingPayload.subTab === 'pcap'
@@ -113,6 +117,17 @@ export function ForensicsView({
           incomingFileRef={
             incomingPayload?.subTab === 'visual-crypto' ? routedFileRef : undefined
           }
+        />
+      )}
+
+      {subTab === 'structure' && (
+        <StructureRepairLab
+          activeJob={activeJob}
+          incomingFileRef={
+            incomingPayload?.subTab === 'structure' ? routedFileRef : undefined
+          }
+          onOpenTriageJob={onOpenTriageJob}
+          onSendTo={onSendTo}
         />
       )}
 
