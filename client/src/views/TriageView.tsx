@@ -62,6 +62,7 @@ const FILE_ROUTE_TARGETS: FileRouteTarget[] = [
   { label: 'Audio Lab', shortLabel: 'Audio', tab: 'forensics', subTab: 'audio' },
   { label: 'PCAP Inspector', shortLabel: 'PCAP', tab: 'forensics', subTab: 'pcap' },
   { label: 'Archive Probe', shortLabel: 'Archive', tab: 'forensics', subTab: 'archive' },
+  { label: 'Onion Decoder', shortLabel: 'Onion', tab: 'crypto', subTab: 'onion' },
   { label: 'QR Lab', shortLabel: 'QR', tab: 'crypto', subTab: 'qr' },
   { label: 'CSV Cruncher', shortLabel: 'CSV', tab: 'crypto', subTab: 'csv' },
   { label: 'CyberChef', shortLabel: 'CyberChef', tab: 'cyberchef' },

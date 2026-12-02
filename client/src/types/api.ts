@@ -19,6 +19,7 @@ export type SendToSubTab =
   | 'qr'
   | 'csv'
   | 'encoding'
+  | 'onion'
   | 'http'
   | 'jwt';
 

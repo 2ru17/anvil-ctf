@@ -221,6 +221,7 @@ export function App() {
             )}
             {activeTab === 'crypto' && (
               <CryptoMiscView
+                activeJob={activeJob}
                 incomingPayload={sendToPayload}
                 onOpenTriageJob={handleOpenTriageJob}
                 onSendTo={handleSendTo}
