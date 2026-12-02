@@ -6,19 +6,23 @@ import {
   FileUp,
   Loader2,
   RefreshCw,
+  Scissors,
   Search,
+  Send,
   Wrench,
   X,
 } from 'lucide-react';
 import {
   buildJobFileRef,
   fetchLocalApi,
+  patchSliceJob,
   uploadTriageFile,
 } from '../../lib/apiClient';
 import { formatBytes } from '../../lib/clipboard';
 import {
   bruteForcePngDimensionsAsync,
   buildRepairedPng,
+  parseJpegStructure,
   parsePngStructure,
   type DimensionCandidate,
 } from '../../lib/imageStructure';
@@ -61,6 +65,7 @@ export function StructureRepairLab({
   activeJob,
   incomingFileRef,
   onOpenTriageJob,
+  onSendTo,
 }: StructureRepairLabProps) {
   const [rawBytes, setRawBytes] = useState<Uint8Array | null>(null);
   const [sourceMeta, setSourceMeta] = useState<LoadedSourceMeta | null>(null);
@@ -78,6 +83,7 @@ export function StructureRepairLab({
   const [candidates, setCandidates] = useState<DimensionCandidate[]>([]);
   const [bruteCompleted, setBruteCompleted] = useState(false);
 
+  const [carvingTail, setCarvingTail] = useState(false);
   const [sendingRepaired, setSendingRepaired] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -171,7 +177,7 @@ export function StructureRepairLab({
 
   const structure = useMemo(() => {
     if (!rawBytes) return null;
-    return parsePngStructure(rawBytes);
+    return parsePngStructure(rawBytes) ?? parseJpegStructure(rawBytes);
   }, [rawBytes]);
 
   useEffect(() => {
@@ -198,6 +204,11 @@ export function StructureRepairLab({
       const copy = new Uint8Array(repairedPngBytes.byteLength);
       copy.set(repairedPngBytes);
       url = URL.createObjectURL(new Blob([copy.buffer], { type: 'image/png' }));
+      setPreviewUrl(url);
+    } else if (rawBytes && structure?.format === 'jpeg') {
+      const copy = new Uint8Array(rawBytes.byteLength);
+      copy.set(rawBytes);
+      url = URL.createObjectURL(new Blob([copy.buffer], { type: 'image/jpeg' }));
       setPreviewUrl(url);
     } else {
       setPreviewUrl(null);
@@ -278,6 +289,35 @@ export function StructureRepairLab({
       setErrorMsg(err instanceof Error ? err.message : 'Failed to upload repaired PNG');
     } finally {
       setSendingRepaired(false);
+    }
+  }
+
+  async function handleCarveTrailing() {
+    if (!rawBytes || !structure?.trailingData || !sourceMeta) return;
+    setCarvingTail(true);
+    setErrorMsg(null);
+    const trailing = structure.trailingData;
+    const outName = `${sourceMeta.name.replace(/\.[^.]+$/, '') || 'artifact'}_trailing.bin`;
+
+    try {
+      let newJob: TriageJob;
+      if (sourceMeta.jobRef) {
+        newJob = await patchSliceJob(sourceMeta.jobRef.jobId, {
+          relativePath: sourceMeta.jobRef.relativePath,
+          startOffset: trailing.offset,
+          endOffset: rawBytes.length,
+          filename: outName,
+        });
+      } else {
+        const sliced = rawBytes.slice(trailing.offset);
+        const file = new File([sliced.buffer], outName, { type: 'application/octet-stream' });
+        newJob = await uploadTriageFile(file);
+      }
+      onOpenTriageJob(newJob);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to carve trailing bytes');
+    } finally {
+      setCarvingTail(false);
     }
   }
 
@@ -382,7 +422,69 @@ export function StructureRepairLab({
                   IHDR: {structure.ihdr.width}x{structure.ihdr.height}
                 </span>
               )}
+              {structure.format === 'jpeg' && structure.width !== null && structure.height !== null && (
+                <span className="text-ink">
+                  SOF: {structure.width}x{structure.height}
+                </span>
+              )}
             </div>
+
+            {/* Trailing Data Detector */}
+            {structure.trailingData && (
+              <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <AlertTriangle className="h-4 w-4 text-amber-400" />
+                    <span className="font-semibold text-amber-300">
+                      Trailing Data Detected After {structure.format === 'png' ? 'PNG IEND' : 'JPEG EOI'}
+                    </span>
+                    <span className="rounded border border-amber-500/40 bg-canvas px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink">
+                      {structure.trailingData.length} bytes @ 0x
+                      {structure.trailingData.offset.toString(16).toUpperCase()} (
+                      {structure.trailingData.offset})
+                    </span>
+                    <span className="rounded border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-accent">
+                      {structure.trailingData.magic}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={carvingTail}
+                      onClick={() => void handleCarveTrailing()}
+                      className="tactical-transition inline-flex items-center gap-1.5 rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
+                    >
+                      {carvingTail ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Scissors className="h-3.5 w-3.5" />
+                      )}
+                      Carve &amp; Re-Triage Trailing Bytes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerBytesDownload(
+                          rawBytes.subarray(structure.trailingData!.offset),
+                          `${sourceMeta?.name ?? 'artifact'}.trailing.bin`,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2.5 py-1 text-xs text-ink hover:border-accent/50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Save Trailing
+                    </button>
+                  </div>
+                </div>
+
+                <pre className="max-h-24 overflow-auto rounded border border-border bg-canvas p-2 font-mono text-[11px] text-ink">
+                  {structure.trailingData.hexPreview}
+                  {'\n'}
+                  {structure.trailingData.asciiPreview}
+                </pre>
+              </div>
+            )}
 
             {/* PNG IHDR Dimension Brute-Forcer & Live Repair */}
             {structure.format === 'png' && structure.ihdr && (
@@ -667,6 +769,70 @@ export function StructureRepairLab({
               </div>
             )}
 
+            {/* JPEG Markers & Preview */}
+            {structure.format === 'jpeg' && (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <div className="max-h-72 overflow-auto rounded border border-border bg-canvas">
+                  <table className="w-full text-left font-mono text-xs">
+                    <thead className="sticky top-0 bg-surface text-[11px] text-muted">
+                      <tr className="border-b border-border">
+                        <th className="px-2.5 py-1.5">#</th>
+                        <th className="px-2.5 py-1.5">Offset</th>
+                        <th className="px-2.5 py-1.5">Marker</th>
+                        <th className="px-2.5 py-1.5">Length</th>
+                        <th className="px-2.5 py-1.5">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {structure.markers.map((m) => (
+                        <tr key={`${m.index}-${m.offset}`} className="hover:bg-subtle/40">
+                          <td className="px-2.5 py-1 tabular-nums text-muted">{m.index}</td>
+                          <td className="px-2.5 py-1 tabular-nums text-muted">
+                            0x{m.offset.toString(16).toUpperCase()}
+                          </td>
+                          <td className="px-2.5 py-1 font-semibold text-accent">
+                            {m.name} ({m.marker})
+                          </td>
+                          <td className="px-2.5 py-1 tabular-nums text-ink">{m.length}</td>
+                          <td className="max-w-xs truncate px-2.5 py-1 text-ink">
+                            {m.details || '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="rounded border border-border bg-canvas p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-mono font-semibold text-ink">JPEG Preview</span>
+                    {structure.comments.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSendTo('cyberchef', structure.comments.join('\n'), 'JPEG COM comments')
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-ink"
+                      >
+                        <Send className="h-3 w-3" />
+                        Send Comments to CyberChef
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex min-h-44 items-center justify-center rounded border border-border/80 bg-surface/40 p-2">
+                    {previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt="JPEG preview"
+                        className="max-h-64 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs text-muted">Preview unavailable</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -26,13 +26,43 @@ export interface PngIhdrInfo {
   tail5Bytes: Uint8Array;
 }
 
+export interface TrailingDataInfo {
+  offset: number;
+  length: number;
+  magic: string;
+  hexPreview: string;
+  asciiPreview: string;
+}
+
 export interface PngStructureResult {
   format: 'png';
   chunks: PngChunkInfo[];
   ihdr: PngIhdrInfo | null;
   iendEndOffset: number | null;
   truncated: boolean;
+  trailingData: TrailingDataInfo | null;
 }
+
+export interface JpegMarkerInfo {
+  index: number;
+  offset: number;
+  marker: string;
+  name: string;
+  length: number;
+  details: string;
+}
+
+export interface JpegStructureResult {
+  format: 'jpeg';
+  markers: JpegMarkerInfo[];
+  width: number | null;
+  height: number | null;
+  eoiEndOffset: number | null;
+  comments: string[];
+  trailingData: TrailingDataInfo | null;
+}
+
+export type ImageStructureResult = PngStructureResult | JpegStructureResult;
 
 export interface DimensionCandidate {
   width: number;
@@ -96,6 +126,55 @@ export function isPngBytes(bytes: Uint8Array): boolean {
     if (bytes[i] !== PNG_MAGIC[i]) return false;
   }
   return true;
+}
+
+export function isJpegBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8;
+}
+
+export function detectTrailingMagic(bytes: Uint8Array): string {
+  if (bytes.length === 0) return 'Empty';
+  const hex = Array.from(bytes.subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (hex.startsWith('89504e470d0a1a0a')) return 'PNG image';
+  if (hex.startsWith('ffd8ff')) return 'JPEG image';
+  if (hex.startsWith('474946383761') || hex.startsWith('474946383961')) return 'GIF image';
+  if (hex.startsWith('504b0304') || hex.startsWith('504b0506')) return 'ZIP archive';
+  if (hex.startsWith('526172211a07')) return 'RAR archive';
+  if (hex.startsWith('377abcaf271c')) return '7z archive';
+  if (hex.startsWith('1f8b08')) return 'GZIP stream';
+  if (hex.startsWith('425a68')) return 'BZIP2 stream';
+  if (hex.startsWith('255044462d')) return 'PDF document';
+  if (hex.startsWith('7f454c46')) return 'ELF binary';
+  if (hex.startsWith('53514c697465')) return 'SQLite database';
+  if (hex.startsWith('424d')) return 'BMP image';
+
+  const checkLen = Math.min(bytes.length, 64);
+  let printable = 0;
+  for (let i = 0; i < checkLen; i += 1) {
+    const b = bytes[i] ?? 0;
+    if ((b >= 0x20 && b <= 0x7e) || b === 0x09 || b === 0x0a || b === 0x0d) {
+      printable += 1;
+    }
+  }
+  if (printable === checkLen) return 'ASCII / UTF-8 text';
+  return 'Binary / unknown payload';
+}
+
+function buildTrailingInfo(bytes: Uint8Array, offset: number): TrailingDataInfo | null {
+  if (offset < 0 || offset >= bytes.length) return null;
+  const tail = bytes.subarray(offset);
+  const preview = tail.subarray(0, 128);
+  const hexPreview = Array.from(preview, (b) => b.toString(16).padStart(2, '0')).join(' ');
+  const asciiPreview = Array.from(preview, (b) =>
+    b >= 0x20 && b <= 0x7e ? String.fromCharCode(b) : '.',
+  ).join('');
+  return {
+    offset,
+    length: tail.length,
+    magic: detectTrailingMagic(tail),
+    hexPreview,
+    asciiPreview,
+  };
 }
 
 function findBytesPattern(bytes: Uint8Array, pattern: number[], start = 0): number {
@@ -226,12 +305,170 @@ export function parsePngStructure(bytes: Uint8Array): PngStructureResult | null 
     }
   }
 
+  const trailingData =
+    iendEndOffset !== null && iendEndOffset < bytes.length
+      ? buildTrailingInfo(bytes, iendEndOffset)
+      : null;
+
   return {
     format: 'png',
     chunks,
     ihdr,
     iendEndOffset,
     truncated,
+    trailingData,
+  };
+}
+
+function jpegMarkerName(marker: number): string {
+  if (marker === 0xd8) return 'SOI';
+  if (marker === 0xd9) return 'EOI';
+  if (marker === 0xda) return 'SOS';
+  if (marker === 0xdb) return 'DQT';
+  if (marker === 0xc4) return 'DHT';
+  if (marker === 0xdd) return 'DRI';
+  if (marker === 0xfe) return 'COM';
+  if (marker >= 0xc0 && marker <= 0xc3) return `SOF${marker - 0xc0}`;
+  if (marker >= 0xe0 && marker <= 0xef) return `APP${marker - 0xe0}`;
+  if (marker >= 0xd0 && marker <= 0xd7) return `RST${marker - 0xd0}`;
+  return `0xFF${marker.toString(16).padStart(2, '0').toUpperCase()}`;
+}
+
+export function parseJpegStructure(bytes: Uint8Array): JpegStructureResult | null {
+  if (!isJpegBytes(bytes)) return null;
+
+  const markers: JpegMarkerInfo[] = [
+    {
+      index: 0,
+      offset: 0,
+      marker: 'FFD8',
+      name: 'SOI',
+      length: 2,
+      details: 'Start of Image',
+    },
+  ];
+  const comments: string[] = [];
+  let width: number | null = null;
+  let height: number | null = null;
+  let eoiEndOffset: number | null = null;
+  let pos = 2;
+  let index = 1;
+
+  while (pos + 1 < bytes.length) {
+    if (bytes[pos] !== 0xff) {
+      pos += 1;
+      continue;
+    }
+    const markerStart = pos;
+    while (pos < bytes.length && bytes[pos] === 0xff) {
+      pos += 1;
+    }
+    if (pos >= bytes.length) break;
+    const marker = bytes[pos] ?? 0;
+    pos += 1;
+
+    if (marker === 0x00) continue;
+
+    const markerHex = `FF${marker.toString(16).padStart(2, '0').toUpperCase()}`;
+    const name = jpegMarkerName(marker);
+
+    if (marker === 0xd9) {
+      markers.push({
+        index,
+        offset: markerStart,
+        marker: markerHex,
+        name,
+        length: pos - markerStart,
+        details: 'End of Image',
+      });
+      eoiEndOffset = pos;
+      break;
+    }
+
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      markers.push({
+        index,
+        offset: markerStart,
+        marker: markerHex,
+        name,
+        length: pos - markerStart,
+        details: '',
+      });
+      index += 1;
+      continue;
+    }
+
+    if (pos + 2 > bytes.length) break;
+    const segLen = readUint16BE(bytes, pos);
+    if (segLen < 2 || pos + segLen > bytes.length) break;
+
+    const payloadStart = pos + 2;
+    const payloadEnd = pos + segLen;
+    let details = '';
+
+    if (marker >= 0xc0 && marker <= 0xc2 && segLen >= 8) {
+      const precision = bytes[payloadStart] ?? 0;
+      const h = readUint16BE(bytes, payloadStart + 1);
+      const w = readUint16BE(bytes, payloadStart + 3);
+      const comps = bytes[payloadStart + 5] ?? 0;
+      height = h;
+      width = w;
+      details = `${w}x${h}, ${precision}-bit, ${comps} components`;
+    } else if (marker === 0xfe) {
+      const commentText = decodeAsciiText(bytes.subarray(payloadStart, payloadEnd), 200);
+      if (commentText) comments.push(commentText);
+      details = commentText;
+    } else if (marker >= 0xe0 && marker <= 0xef) {
+      details = decodeAsciiText(bytes.subarray(payloadStart, Math.min(payloadEnd, payloadStart + 24)), 24);
+    }
+
+    markers.push({
+      index,
+      offset: markerStart,
+      marker: markerHex,
+      name,
+      length: segLen + 2,
+      details,
+    });
+    index += 1;
+    pos = payloadEnd;
+
+    if (marker === 0xda) {
+      // Scan entropy stream, skipping stuffed FF 00 and restart markers FF D0..D7
+      while (pos + 1 < bytes.length) {
+        if (bytes[pos] === 0xff) {
+          const next = bytes[pos + 1] ?? 0;
+          if (next === 0x00 || next === 0xff || (next >= 0xd0 && next <= 0xd7)) {
+            pos += next === 0xff ? 1 : 2;
+            continue;
+          }
+          break;
+        }
+        pos += 1;
+      }
+    }
+  }
+
+  if (eoiEndOffset === null) {
+    const fallback = findBytesPattern(bytes, [0xff, 0xd9], 2);
+    if (fallback >= 0) {
+      eoiEndOffset = fallback + 2;
+    }
+  }
+
+  const trailingData =
+    eoiEndOffset !== null && eoiEndOffset < bytes.length
+      ? buildTrailingInfo(bytes, eoiEndOffset)
+      : null;
+
+  return {
+    format: 'jpeg',
+    markers,
+    width,
+    height,
+    eoiEndOffset,
+    comments,
+    trailingData,
   };
 }
 
