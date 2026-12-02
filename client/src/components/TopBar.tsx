@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ChevronDown,
   FileCode2,
+  RefreshCw,
   Search,
   Shield,
   TerminalSquare,
@@ -21,6 +23,9 @@ interface TopBarProps {
 }
 
 export function TopBar({
+  health,
+  healthLoading,
+  onRefreshHealth,
   activeJob,
   jobs,
   onSelectJob,
@@ -28,23 +33,29 @@ export function TopBar({
   terminalOpen,
   onToggleTerminal,
 }: TopBarProps) {
+  const [healthOpen, setHealthOpen] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
+  const healthRef = useRef<HTMLDivElement | null>(null);
   const jobsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
       const target = e.target as Node;
+      if (healthRef.current && !healthRef.current.contains(target)) {
+        setHealthOpen(false);
+      }
       if (jobsRef.current && !jobsRef.current.contains(target)) {
         setJobsOpen(false);
       }
     }
     function handleEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
-      for (const ref of [jobsRef]) {
+      for (const ref of [healthRef, jobsRef]) {
         if (ref.current?.contains(document.activeElement)) {
           ref.current.querySelector('button')?.focus();
         }
       }
+      setHealthOpen(false);
       setJobsOpen(false);
     }
     document.addEventListener('keydown', handleEscape);
@@ -55,6 +66,8 @@ export function TopBar({
     };
   }, []);
 
+  const installedCount = health?.summary.installed ?? 0;
+  const totalTools = health?.summary.total ?? 14;
 
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center justify-between border-b border-border bg-surface px-2 sm:px-4">
@@ -159,6 +172,91 @@ export function TopBar({
             Ctrl+K
           </kbd>
         </button>
+
+        <div ref={healthRef} className="lg:relative">
+          <button
+            type="button"
+            aria-label="Tool health"
+            aria-expanded={healthOpen}
+            onClick={() => setHealthOpen((prev) => !prev)}
+            className="tactical-transition flex items-center gap-1.5 rounded border border-border bg-canvas px-2.5 py-1 text-xs text-ink hover:border-accent/50"
+          >
+            <Activity
+              className={`h-3.5 w-3.5 ${
+                installedCount === totalTools ? 'text-accent' : 'text-amber-400'
+              }`}
+            />
+            <span className="hidden sm:inline">Tool Health</span>
+            <span className="hidden sm:inline rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-accent">
+              {installedCount}/{totalTools}
+            </span>
+          </button>
+
+          {healthOpen && (
+            <div className="absolute right-2 top-full mt-1.5 max-h-[calc(100dvh-4rem)] max-w-[calc(100vw-1rem)] w-[420px] overflow-y-auto lg:right-0 rounded-md border border-border bg-surface p-3 shadow-2xl">
+              <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-ink">Local CLI & Runtime Probe</h3>
+                  <p className="text-[11px] text-muted">
+                    Missing tools disable only their specific check.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRefreshHealth}
+                  disabled={healthLoading}
+                  className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-subtle px-2 py-1 text-[11px] text-ink hover:border-accent/50 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin' : ''}`} />
+                  Probe
+                </button>
+              </div>
+
+              <div className="mb-2 grid grid-cols-2 gap-1.5 text-[11px]">
+                <div className="rounded border border-border bg-canvas px-2 py-1.5">
+                  <span className="text-muted">Terminal PTY: </span>
+                  <span className={health?.ptyAvailable ? 'font-mono text-accent' : 'font-mono text-amber-300'}>
+                    {health?.ptyAvailable ? 'node-pty ready' : 'safe-exec fallback'}
+                  </span>
+                </div>
+                <div className="rounded border border-border bg-canvas px-2 py-1.5">
+                  <span className="text-muted">CyberChef: </span>
+                  <span className={health?.cyberchefInstalled ? 'font-mono text-accent' : 'font-mono text-amber-300'}>
+                    {health?.cyberchefInstalled ? 'installed' : 'not installed'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+                {(health?.tools ?? []).map((tool) => (
+                  <div
+                    key={tool.name}
+                    className="flex items-center justify-between gap-2 rounded border border-border/70 bg-canvas/70 px-2 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-ink">{tool.name}</span>
+                        <span className="text-[10px] uppercase text-muted">{tool.category}</span>
+                      </div>
+                      <div className="truncate text-[11px] text-muted">
+                        {tool.installed ? tool.version : tool.purpose}
+                      </div>
+                    </div>
+                    {tool.installed ? (
+                      <span className="shrink-0 rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                        ready
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        not installed
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
 import { TerminalDrawer } from './components/TerminalDrawer';
@@ -15,6 +16,7 @@ import type {
   TriageJobSummary,
   WorkbenchTabId,
 } from './types/api';
+import { CyberChefView } from './views/CyberChefView';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<WorkbenchTabId>('triage');
@@ -107,7 +109,16 @@ export function App() {
         />
 
         <main className="min-w-0 min-h-0 flex-1 overflow-auto p-2 sm:p-4">
-          <h1 className="text-sm font-semibold">{activeTab}</h1>
+          <ErrorBoundary>
+            {activeTab === 'cyberchef' && (
+              <CyberChefView
+                installed={health?.cyberchefInstalled ?? false}
+                onRefreshHealth={() => void refreshHealth(true)}
+                healthLoading={healthLoading}
+                incomingPayload={null}
+              />
+            )}
+          </ErrorBoundary>
         </main>
       </div>
 
