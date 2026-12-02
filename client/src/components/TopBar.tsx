@@ -17,7 +17,7 @@ interface TopBarProps {
   activeJob: TriageJob | null;
   jobs: TriageJobSummary[];
   onSelectJob: (jobId: string) => void;
-  onOpenSearch?: () => void;
+  onOpenSearch: () => void;
   terminalOpen: boolean;
   onToggleTerminal: () => void;
 }
@@ -161,8 +161,6 @@ export function TopBar({
         <button
           type="button"
           aria-label="Search workbenches"
-          hidden={!onOpenSearch}
-          style={!onOpenSearch ? { display: 'none' } : undefined}
           onClick={onOpenSearch}
           className="tactical-transition flex items-center gap-2 rounded border border-border bg-canvas px-2.5 py-1 text-xs text-muted hover:border-accent/50 hover:text-ink"
         >

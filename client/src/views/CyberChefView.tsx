@@ -6,6 +6,8 @@ import { bytesToBase64, utf8ToBase64 } from '../lib/encoding';
 import type { SendToPayload } from '../types/api';
 
 interface CyberChefViewProps {
+  searchOpen: boolean;
+  onShortcut: (event: KeyboardEvent) => void;
   installed: boolean;
   onRefreshHealth: () => void;
   healthLoading: boolean;
@@ -16,6 +18,8 @@ const MAX_CYBERCHEF_FILE_BYTES = 2 * 1024 * 1024;
 
 export function CyberChefView({
   installed,
+  searchOpen,
+  onShortcut,
   onRefreshHealth,
   healthLoading,
   incomingPayload,
@@ -189,6 +193,11 @@ export function CyberChefView({
       </div>
       <iframe
         key={iframeKey}
+        style={{ visibility: searchOpen ? 'hidden' : undefined }}
+        onLoad={event => {
+          // Shortcuts inside the embedded document do not bubble to the parent.
+          event.currentTarget.contentDocument?.addEventListener('keydown', onShortcut, true);
+        }}
         src={iframeSrc}
         title="Offline CyberChef"
         className="h-full w-full flex-1 border-0 bg-canvas"

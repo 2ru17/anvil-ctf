@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
-import { TerminalDrawer } from './components/TerminalDrawer';
+import type { KnowledgeSnippet } from './lib/knowledge';
+import { TerminalDrawer, type KnowledgeRunRequest } from './components/TerminalDrawer';
 import { TopBar } from './components/TopBar';
 import {
   bootstrapSession,
@@ -22,6 +24,7 @@ import type {
 import { CryptoMiscView } from './views/CryptoMiscView';
 import { CyberChefView } from './views/CyberChefView';
 import { ForensicsView } from './views/ForensicsView';
+import { OsintNotesView } from './views/OsintNotesView';
 import { TriageView } from './views/TriageView';
 import { WebLabView } from './views/WebLabView';
 
@@ -31,6 +34,9 @@ export function App() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [jobs, setJobs] = useState<TriageJobSummary[]>([]);
   const [activeJob, setActiveJob] = useState<TriageJob | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [noteSelection, setNoteSelection] = useState<{ id: string; commandIndex?: number } | null>(null);
+  const [knowledgeRun, setKnowledgeRun] = useState<KnowledgeRunRequest | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalMode, setTerminalMode] = useState<
     'pty' | 'fallback' | 'connecting' | 'disconnected'
@@ -82,17 +88,20 @@ export function App() {
     })();
   }, [refreshHealth, refreshJobsList]);
 
-  useEffect(() => {
-    function handleGlobalShortcut(e: KeyboardEvent) {
-      if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) {
-        e.preventDefault();
-        setTerminalOpen((prev) => !prev);
-      }
+  const handleGlobalShortcut = useCallback((event: KeyboardEvent) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      setSearchOpen(value => !value);
+    } else if (event.ctrlKey && (event.key === '`' || event.code === 'Backquote')) {
+      event.preventDefault();
+      setTerminalOpen(value => !value);
     }
+  }, []);
 
+  useEffect(() => {
     window.addEventListener('keydown', handleGlobalShortcut);
     return () => window.removeEventListener('keydown', handleGlobalShortcut);
-  }, []);
+  }, [handleGlobalShortcut]);
 
   const handleJobLoaded = useCallback((job: TriageJob) => {
     setActiveJob(job);
@@ -132,6 +141,25 @@ export function App() {
     [],
   );
 
+  const handleKnowledgeRunFinished = useCallback(() => setKnowledgeRun(null), []);
+
+  const handleOpenNote = useCallback((id: string, commandIndex?: number) => {
+    setNoteSelection({ id, commandIndex });
+    setActiveTab('osint');
+  }, []);
+
+  const handleOpenTool = useCallback(
+    (tab: WorkbenchTabId, subTab: SendToSubTab, value = '', label?: string) => {
+      handleSendTo(tab, value, label, { subTab });
+    },
+    [handleSendTo],
+  );
+
+  function handleRunKnowledge(snippet: KnowledgeSnippet) {
+    if (!activeJob || !snippet.recipe || knowledgeRun) return;
+    setTerminalOpen(true);
+    setKnowledgeRun({ jobId: activeJob.jobId, recipe: snippet.recipe, text: snippet.text });
+  }
 
   const handleOpenInTerminal = useCallback((jobId: string) => {
     setTerminalOpen(true);
@@ -155,7 +183,7 @@ export function App() {
         activeJob={activeJob}
         jobs={jobs}
         onSelectJob={(jobId) => void selectJob(jobId)}
-        onOpenSearch={undefined}
+        onOpenSearch={() => setSearchOpen(true)}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
       />
@@ -204,8 +232,18 @@ export function App() {
                 onSendTo={handleSendTo}
               />
             )}
+            {activeTab === 'osint' && (
+              <OsintNotesView
+                incomingPayload={sendToPayload}
+                selection={noteSelection}
+                canRun={Boolean(activeJob && !knowledgeRun)}
+                onRun={handleRunKnowledge}
+              />
+            )}
             {activeTab === 'cyberchef' && (
               <CyberChefView
+                searchOpen={searchOpen}
+                onShortcut={handleGlobalShortcut}
                 installed={health?.cyberchefInstalled ?? false}
                 onRefreshHealth={() => void refreshHealth(true)}
                 healthLoading={healthLoading}
@@ -222,8 +260,8 @@ export function App() {
         activeJobId={activeJob?.jobId ?? null}
         activeJobWorkspace={activeJob?.workspacePath ?? null}
         chdirRequest={terminalChdirRequest}
-        knowledgeRun={null}
-        onKnowledgeRunFinished={() => {}}
+        knowledgeRun={knowledgeRun}
+        onKnowledgeRunFinished={handleKnowledgeRunFinished}
         onModeChange={setTerminalMode}
       />
 
@@ -235,6 +273,18 @@ export function App() {
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
       />
 
+      <CommandPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        jobs={jobs}
+        onSelectTab={setActiveTab}
+        tsharkInstalled={health?.tools.some((tool) => tool.name === 'tshark' && tool.installed) ?? false}
+        onOpenTool={handleOpenTool}
+        onOpenNote={handleOpenNote}
+        onSelectJob={(jobId) => void selectJob(jobId)}
+        onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        onRefreshHealth={() => void refreshHealth(true)}
+      />
     </div>
   );
 }
