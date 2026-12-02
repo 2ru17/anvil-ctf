@@ -1,8 +1,12 @@
 import { createWorkbenchServer } from './app.js';
 import { config } from './config.js';
 import { probeAllTools } from './exec/toolRegistry.js';
+import { ensureTriageRoot } from './security/pathContainment.js';
+import { loadExistingJobs } from './triage/jobStore.js';
 
 async function bootstrapServer(): Promise<void> {
+  await ensureTriageRoot();
+  await loadExistingJobs();
 
   await probeAllTools(true);
   const httpServer = createWorkbenchServer();

@@ -5,6 +5,7 @@ import express from 'express';
 import { config } from './config.js';
 import { errorHandler } from './errors.js';
 import { healthRouter } from './routes/health.js';
+import { triageRouter } from './routes/triage.js';
 import { localhostMiddleware, requireSessionToken } from './security/localhostGuard.js';
 
 export function createWorkbenchServer(): http.Server {
@@ -20,6 +21,7 @@ export function createWorkbenchServer(): http.Server {
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api', healthRouter);
+  app.use('/api/triage', triageRouter);
 
   // Serve built client assets when running in production (`npm start`)
   if (existsSync(config.clientDistDir)) {

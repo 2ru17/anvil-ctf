@@ -1,0 +1,113 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { config } from '../config.js';
+import { BadRequestError, ForbiddenError } from '../errors.js';
+
+const JOB_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+
+export function isValidJobId(jobId: string | undefined): jobId is string {
+  return typeof jobId === 'string' && JOB_ID_RE.test(jobId);
+}
+
+export function assertValidJobId(jobId: string | undefined): string {
+  if (!isValidJobId(jobId)) {
+    throw new BadRequestError('Invalid jobId format');
+  }
+  return jobId;
+}
+
+export function sanitizeFilename(rawName: string | undefined): string {
+  const base = path.basename((rawName ?? '').replace(/\\/g, '/'));
+  let cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_');
+  cleaned = cleaned.replace(/^[.-]+/, '');
+  if (!cleaned) {
+    cleaned = 'upload.bin';
+  }
+  if (cleaned.length > 120) {
+    const ext = path.extname(cleaned).slice(0, 16);
+    const stem = cleaned.slice(0, 120 - ext.length);
+    cleaned = `${stem}${ext}`;
+  }
+  return cleaned;
+}
+
+export async function ensureTriageRoot(): Promise<string> {
+  await fs.mkdir(config.triageRoot, { recursive: true, mode: 0o700 });
+  const root = await fs.lstat(config.triageRoot);
+  if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077) !== 0) {
+    throw new ForbiddenError('Triage root must be a private directory owned by the server user');
+  }
+  return config.triageRoot;
+}
+
+export function getJobDir(jobId: string): string {
+  assertValidJobId(jobId);
+  return path.resolve(config.triageRoot, jobId);
+}
+
+export async function resolveContainedJobPath(
+  jobId: string,
+  relativeSubpath: string,
+  options: { requireExisting?: boolean } = {},
+): Promise<{ jobRoot: string; targetPath: string; normalizedRelative: string }> {
+  assertValidJobId(jobId);
+
+  if (!relativeSubpath || relativeSubpath.includes('\0')) {
+    throw new BadRequestError('Invalid file path');
+  }
+
+  const decoded = relativeSubpath;
+  if (path.isAbsolute(decoded) || decoded.split('/').includes('..')) {
+    throw new BadRequestError('Invalid file path');
+  }
+
+  const triageRealRoot = await ensureTriageRoot();
+  const rawJobDir = path.resolve(triageRealRoot, jobId);
+
+  let jobRoot: string;
+  try {
+    jobRoot = await fs.realpath(rawJobDir);
+  } catch {
+    throw new BadRequestError('Job directory does not exist');
+  }
+
+  if (jobRoot !== rawJobDir) {
+    throw new ForbiddenError('Job root escaped triage directory');
+  }
+
+  const candidatePath = path.resolve(jobRoot, decoded);
+  if (candidatePath === jobRoot || !candidatePath.startsWith(`${jobRoot}${path.sep}`)) {
+    throw new ForbiddenError('Path traversal outside job directory is forbidden');
+  }
+
+  if (options.requireExisting) {
+    const realTarget = await fs.realpath(candidatePath);
+    if (realTarget !== candidatePath) {
+      throw new ForbiddenError('Symlink traversal outside job directory is forbidden');
+    }
+    const stat = await fs.stat(realTarget);
+    if (stat.isFile() && stat.nlink !== 1) {
+      throw new ForbiddenError('Linked files are not available as job artifacts');
+    }
+    return {
+      jobRoot,
+      targetPath: realTarget,
+      normalizedRelative: path.relative(jobRoot, realTarget).split(path.sep).join('/'),
+    };
+  }
+
+  return {
+    jobRoot,
+    targetPath: candidatePath,
+    normalizedRelative: path.relative(jobRoot, candidatePath).split(path.sep).join('/'),
+  };
+}
+
+export async function terminalWorkspace(jobId: unknown): Promise<string> {
+  const root = await ensureTriageRoot();
+  if (jobId === null || jobId === undefined) return root;
+  const candidate = path.join(root, assertValidJobId(typeof jobId === 'string' ? jobId : undefined));
+  const directory = await fs.lstat(candidate).catch(() => undefined);
+  if (!directory?.isDirectory()) throw new BadRequestError('Job directory is unavailable');
+  return candidate;
+}

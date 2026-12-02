@@ -1,0 +1,90 @@
+import type { ExecStatus } from '../exec/safeExec.js';
+
+export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text';
+
+export interface TriageCheckResult {
+  id: string;
+  label: string;
+  tool: string;
+  category: CheckCategory;
+  status: ExecStatus | 'skipped';
+  exitCode: number | null;
+  durationMs: number;
+  output: string;
+  errorOutput?: string;
+  truncated?: boolean;
+  summary?: string;
+}
+
+export interface Base64SignatureHit {
+  prefix: string;
+  detectedType: string;
+  sample: string;
+}
+
+export interface ExtractedIndicators {
+  flags: string[];
+  urls: string[];
+  emails: string[];
+  ips: string[];
+  jwts: string[];
+  base64Blobs: string[];
+  base64Signatures: Base64SignatureHit[];
+}
+
+export interface TriageArtifact {
+  relativePath: string;
+  name: string;
+  sizeBytes: number;
+  sha256: string;
+  downloadUrl: string;
+}
+
+export interface MagicMismatch {
+  extension: string;
+  expected: string;
+  detected: string;
+}
+
+export interface FileIdentity {
+  originalName: string;
+  sanitizedName: string;
+  sizeBytes: number;
+  sha256: string;
+  md5: string;
+  magicBytesHex: string;
+  magicBytesAscii: string;
+  magicSignature: string;
+  detectedMime: string;
+  fileDescription: string;
+  domainTags: CheckCategory[];
+  magicMismatch: MagicMismatch | null;
+}
+
+export interface TriageJob {
+  jobId: string;
+  createdAt: string;
+  workspacePath: string;
+  inputRelativePath: string;
+  identity: FileIdentity;
+  indicators: ExtractedIndicators;
+  checks: TriageCheckResult[];
+  artifacts: TriageArtifact[];
+  carveHistory: {
+    ranAt: string;
+    methodsUsed: string[];
+    logs: string[];
+  }[];
+}
+
+export interface TriageJobSummary {
+  jobId: string;
+  createdAt: string;
+  filename: string;
+  sizeBytes: number;
+  detectedMime: string;
+  magicSignature: string;
+  domainTags: CheckCategory[];
+  flagCount: number;
+  artifactCount: number;
+}
