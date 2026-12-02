@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { config } from './config.js';
 import { errorHandler } from './errors.js';
+import { archiveRouter } from './routes/archive.js';
 import { healthRouter } from './routes/health.js';
 import { terminalExecRouter } from './routes/terminalExec.js';
 import { triageRouter } from './routes/triage.js';
@@ -24,6 +25,7 @@ export function createWorkbenchServer(): http.Server {
 
   app.use('/api', healthRouter);
   app.use('/api/triage', triageRouter);
+  app.use('/api/archive', archiveRouter);
   app.use('/api/terminal', terminalExecRouter);
 
   // Serve built client assets when running in production (`npm start`)
