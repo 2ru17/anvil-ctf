@@ -817,7 +817,9 @@ export function TriageView({
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-mono font-semibold text-ink">binwalk signature scan</span>
+                      <span className="font-mono font-semibold text-ink">
+                        {binwalkCheck?.tool ?? 'binwalk'} signature scan
+                      </span>
                       {binwalkCheck && <StatusBadge check={binwalkCheck} />}
                     </div>
 

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { safeExecFile, type SafeExecResult } from '../exec/safeExec.js';
+import { resolveBinwalkBinary } from '../exec/toolRegistry.js';
 import {
   analyzeStructuredText,
   computeFileMetrics,
@@ -8,6 +9,7 @@ import {
   detectMagicMismatch,
   extractIndicators,
 } from './analyzers.js';
+import { parseBinwalk3Json } from './binwalkParser.js';
 import type { CheckCategory, TriageCheckResult, TriageJob } from './types.js';
 
 function mapExecToCheck(
@@ -68,10 +70,11 @@ export async function runInitialTriage(params: {
   const ext = path.extname(params.sanitizedName).toLowerCase();
 
   // Pass 1: file metrics + libmagic description/MIME to guide conditional checks.
-  const [metrics, fileDescRes, fileMimeRes] = await Promise.all([
+  const [metrics, fileDescRes, fileMimeRes, binwalkChoice] = await Promise.all([
     computeFileMetrics(absFile),
     safeExecFile('file', ['--brief', '--', absFile]),
     safeExecFile('file', ['--brief', '--mime-type', '--', absFile]),
+    resolveBinwalkBinary(),
   ]);
 
   const fileDescription =
@@ -114,7 +117,18 @@ export async function runInitialTriage(params: {
       ? safeExecFile('xxd', ['-s', String(tailOffset), '-l', '512', '--', absFile])
       : Promise.resolve<SafeExecResult | null>(null),
     safeExecFile('strings', ['-n', '6', '--', absFile]),
-    safeExecFile('binwalk', ['--', absFile]),
+    binwalkChoice === null
+      ? Promise.resolve<SafeExecResult>({
+          status: 'not_installed',
+          exitCode: null,
+          stdout: '',
+          stderr: 'Neither binwalk3 nor binwalk is installed on this host',
+          truncated: false,
+          durationMs: 0,
+        })
+      : binwalkChoice.isV3
+        ? safeExecFile(binwalkChoice.binary, ['--log', '-', '--', absFile])
+        : safeExecFile(binwalkChoice.binary, ['--', absFile]),
   ]);
 
   const xxdOutput =
@@ -143,10 +157,37 @@ export async function runInitialTriage(params: {
     emptyPlaceholder: 'No printable strings >= 6 chars found.',
   });
 
-  const binwalkCheck = mapExecToCheck('binwalk', 'binwalk signature scan', 'binwalk', 'core', binwalkRes, {
-    emptyPlaceholder: 'No embedded signatures detected.',
-    combineStderr: true,
-  });
+  const binwalkToolName = binwalkChoice?.binary ?? 'binwalk';
+  const binwalkLabel = `${binwalkToolName} signature scan`;
+  let binwalkCheck: TriageCheckResult;
+  if (binwalkChoice?.isV3 && binwalkRes.status !== 'not_installed') {
+    const parsedBinwalk = parseBinwalk3Json(binwalkRes.stdout);
+    if (parsedBinwalk) {
+      binwalkCheck = {
+        id: 'binwalk',
+        label: binwalkLabel,
+        tool: binwalkToolName,
+        category: 'core',
+        status: binwalkRes.status,
+        exitCode: binwalkRes.exitCode,
+        durationMs: binwalkRes.durationMs,
+        output: parsedBinwalk.formatted,
+        summary: `${parsedBinwalk.entries.length} signature(s) (${binwalkToolName})`,
+        ...(binwalkRes.stderr.trim() ? { errorOutput: binwalkRes.stderr.trim() } : {}),
+        ...(binwalkRes.truncated ? { truncated: true } : {}),
+      };
+    } else {
+      binwalkCheck = mapExecToCheck('binwalk', binwalkLabel, binwalkToolName, 'core', binwalkRes, {
+        emptyPlaceholder: 'No embedded signatures detected.',
+        combineStderr: true,
+      });
+    }
+  } else {
+    binwalkCheck = mapExecToCheck('binwalk', binwalkLabel, binwalkToolName, 'core', binwalkRes, {
+      emptyPlaceholder: 'No embedded signatures detected.',
+      combineStderr: true,
+    });
+  }
 
   const conditionalChecks: TriageCheckResult[] = [];
   const conditionalTasks: Promise<void>[] = [];

@@ -77,6 +77,15 @@ const TOOL_SPECS: ToolSpec[] = [
     parseVersion: firstNonEmptyLine,
   },
   {
+    name: 'binwalk3',
+    binary: 'binwalk3',
+    category: 'core',
+    purpose: 'Rust binwalk v3 signature scanning and recursive carving',
+    probeArgs: ['--version'],
+    fallbackArgs: ['--help'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
     name: 'binwalk',
     binary: 'binwalk',
     category: 'core',
@@ -229,4 +238,23 @@ export async function isToolInstalled(name: string): Promise<boolean> {
     await probeAllTools();
   }
   return cachedTools.find((tool) => tool.name === name)?.installed ?? false;
+}
+
+export async function resolveBinwalkBinary(): Promise<{
+  binary: 'binwalk3' | 'binwalk';
+  isV3: boolean;
+} | null> {
+  if (cachedTools.length === 0) {
+    await probeAllTools();
+  }
+  const bw3 = cachedTools.find((tool) => tool.name === 'binwalk3');
+  if (bw3?.installed) {
+    return { binary: 'binwalk3', isV3: true };
+  }
+  const bw2 = cachedTools.find((tool) => tool.name === 'binwalk');
+  if (bw2?.installed) {
+    const isV3 = /\b3\.\d+/.test(bw2.version ?? '');
+    return { binary: 'binwalk', isV3 };
+  }
+  return null;
 }

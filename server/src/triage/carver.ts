@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createReadStream } from 'node:fs';
 import { extractArtifacts, extractionRoot } from '../exec/extract.js';
-import { isToolInstalled } from '../exec/toolRegistry.js';
+import { isToolInstalled, resolveBinwalkBinary } from '../exec/toolRegistry.js';
+import { parseBinwalk3Json } from './binwalkParser.js';
 import { saveJob } from './jobStore.js';
 import type { TriageArtifact, TriageJob } from './types.js';
 
@@ -95,15 +96,34 @@ export async function carveJobArtifacts(job: TriageJob): Promise<{
     }
   }
 
-  if (await isToolInstalled('binwalk')) {
-    methodsUsed.push('binwalk');
-    const { result: bwRes } = await extractArtifacts(job.jobId, job.inputRelativePath, 'binwalk',
-      (input) => ['-e', '--', input]);
-    logs.push(
-      `[binwalk -e] status=${bwRes.status} exit=${bwRes.exitCode ?? 'n/a'}\n${bwRes.stdout || bwRes.stderr}`.trim(),
-    );
+  const binwalkChoice = await resolveBinwalkBinary();
+  if (binwalkChoice) {
+    methodsUsed.push(binwalkChoice.binary);
+    if (binwalkChoice.isV3) {
+      const { result: bwRes } = await extractArtifacts(
+        job.jobId,
+        job.inputRelativePath,
+        binwalkChoice.binary,
+        (input, output) => ['-Me', '-C', output, '--log', '-', '--', input],
+      );
+      const parsed = parseBinwalk3Json(bwRes.stdout);
+      const detail = parsed ? parsed.formatted : bwRes.stdout || bwRes.stderr;
+      logs.push(
+        `[${binwalkChoice.binary} -Me] status=${bwRes.status} exit=${bwRes.exitCode ?? 'n/a'}\n${detail}`.trim(),
+      );
+    } else {
+      const { result: bwRes } = await extractArtifacts(
+        job.jobId,
+        job.inputRelativePath,
+        binwalkChoice.binary,
+        (input) => ['-Me', '--', input],
+      );
+      logs.push(
+        `[${binwalkChoice.binary} -Me] status=${bwRes.status} exit=${bwRes.exitCode ?? 'n/a'}\n${bwRes.stdout || bwRes.stderr}`.trim(),
+      );
+    }
   } else {
-    logs.push('[binwalk] binwalk is not installed on this host.');
+    logs.push('[binwalk] Neither binwalk3 nor binwalk is installed on this host.');
   }
 
   const artifacts = await collectExtractedArtifacts(job.jobId, job.workspacePath, extractedDir);

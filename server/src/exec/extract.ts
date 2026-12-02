@@ -25,7 +25,7 @@ async function keepRegularFiles(dir: string): Promise<void> {
 export async function extractArtifacts(
   jobId: string,
   sourceRelative: string,
-  binary: '7z' | 'unrar' | 'binwalk' | 'tshark',
+  binary: '7z' | 'unrar' | 'binwalk' | 'binwalk3' | 'tshark',
   makeArgs: (input: string, output: string) => string[],
 ) {
   const source = await resolveContainedJobPath(jobId, sourceRelative, { requireExisting: true });
