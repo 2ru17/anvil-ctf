@@ -57,5 +57,6 @@ export function KnowledgeMarkdown({ section, canRun, onRun }: KnowledgeMarkdownP
     return createElement(tag, props, ...children);
   }
 
+  if (!fragment) return null;
   return <div className="knowledge-markdown">{Array.from(fragment.childNodes, render)}</div>;
 }

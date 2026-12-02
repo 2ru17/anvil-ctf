@@ -16,8 +16,10 @@
     "prebuild": "npm run sync-notes",
     "predev": "npm run sync-notes"
   },
-  "devDependencies": {
-    "concurrently": "^9.1.0",
+  "dependencies": {
     "marked": "^16.4.2"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
   }
 }

@@ -1,7 +1,17 @@
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Marked } from 'marked';
+
+let Marked;
+try {
+  ({ Marked } = await import('marked'));
+} catch (error) {
+  if (error?.code === 'ERR_MODULE_NOT_FOUND' || String(error?.message ?? '').includes('marked')) {
+    console.error('[anvil-ctf] Missing required dependency "marked". Run "npm install" first.');
+    process.exit(1);
+  }
+  throw error;
+}
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const domains = ['OSINT', 'Web', 'Forensics', 'Stego', 'Crypto', 'Misc', 'CVEs & History', 'Playbooks'];
