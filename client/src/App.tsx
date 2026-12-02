@@ -23,6 +23,7 @@ import { CryptoMiscView } from './views/CryptoMiscView';
 import { CyberChefView } from './views/CyberChefView';
 import { ForensicsView } from './views/ForensicsView';
 import { TriageView } from './views/TriageView';
+import { WebLabView } from './views/WebLabView';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<WorkbenchTabId>('triage');
@@ -194,6 +195,12 @@ export function App() {
               <CryptoMiscView
                 incomingPayload={sendToPayload}
                 onOpenTriageJob={handleOpenTriageJob}
+                onSendTo={handleSendTo}
+              />
+            )}
+            {activeTab === 'web' && (
+              <WebLabView
+                incomingPayload={sendToPayload}
                 onSendTo={handleSendTo}
               />
             )}

@@ -9,6 +9,7 @@ import { healthRouter } from './routes/health.js';
 import { pcapRouter } from './routes/pcap.js';
 import { terminalExecRouter } from './routes/terminalExec.js';
 import { triageRouter } from './routes/triage.js';
+import { webRouter } from './routes/web.js';
 import { localhostMiddleware, requireSessionToken } from './security/localhostGuard.js';
 import { attachTerminalWebSocket } from './ws/terminalWs.js';
 
@@ -28,6 +29,7 @@ export function createWorkbenchServer(): http.Server {
   app.use('/api/triage', triageRouter);
   app.use('/api/archive', archiveRouter);
   app.use('/api/pcap', pcapRouter);
+  app.use('/api/web', webRouter);
   app.use('/api/terminal', terminalExecRouter);
 
   // Serve built client assets when running in production (`npm start`)
