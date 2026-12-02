@@ -19,6 +19,7 @@ import type {
   TriageJobSummary,
   WorkbenchTabId,
 } from './types/api';
+import { CryptoMiscView } from './views/CryptoMiscView';
 import { CyberChefView } from './views/CyberChefView';
 import { ForensicsView } from './views/ForensicsView';
 import { TriageView } from './views/TriageView';
@@ -185,6 +186,13 @@ export function App() {
                 health={health}
                 incomingPayload={sendToPayload}
                 onJobLoaded={handleJobLoaded}
+                onOpenTriageJob={handleOpenTriageJob}
+                onSendTo={handleSendTo}
+              />
+            )}
+            {activeTab === 'crypto' && (
+              <CryptoMiscView
+                incomingPayload={sendToPayload}
                 onOpenTriageJob={handleOpenTriageJob}
                 onSendTo={handleSendTo}
               />
