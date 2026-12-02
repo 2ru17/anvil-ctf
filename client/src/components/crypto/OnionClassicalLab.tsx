@@ -1,15 +1,35 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  Binary,
   ChevronDown,
   ChevronRight,
   Download,
   FileUp,
+  KeyRound,
   Layers,
   Loader2,
   Send,
+  Sparkles,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
 import { fetchLocalApi, uploadBase64Triage } from '../../lib/apiClient';
+import {
+  applyRepeatingXor,
+  atbashTransform,
+  attackVigenere,
+  breakRepeatingKeyXor,
+  bruteAffine,
+  bruteCaesar,
+  bruteRailFence,
+  bruteSingleByteXor,
+  cribDragXor,
+  estimateVigenereKeyLengths,
+  estimateXorKeyLengths,
+  parseCipherInput,
+  vigenereDecrypt,
+  vigenereEncrypt,
+  type CipherInputFormat,
+} from '../../lib/classicalCrypto';
 import { base64ToBytes } from '../../lib/encoding';
 import { unwrapOnion, type OnionResult } from '../../lib/onionDecoder';
 import type {
@@ -32,6 +52,9 @@ interface OnionClassicalLabProps {
   ) => void;
 }
 
+type ClassicalMode = 'onion' | 'xor' | 'caesar-vig' | 'other-ciphers';
+type XorMode = 'single' | 'repeating' | 'crib';
+
 export function OnionClassicalLab({
   activeJob,
   incomingPayload,
@@ -39,6 +62,9 @@ export function OnionClassicalLab({
   onSendTo,
 }: OnionClassicalLabProps) {
   const uid = useId();
+  const [mode, setMode] = useState<ClassicalMode>('onion');
+
+  // Onion state
   const [onionInput, setOnionInput] = useState('');
   const [onionFileBytes, setOnionFileBytes] = useState<{ name: string; bytes: Uint8Array } | null>(
     null,
@@ -51,6 +77,28 @@ export function OnionClassicalLab({
   const [triagingPayload, setTriagingPayload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // XOR state
+  const [xorRawInput, setXorRawInput] = useState('');
+  const [xorFormat, setXorFormat] = useState<CipherInputFormat>('auto');
+  const [xorMode, setXorMode] = useState<XorMode>('single');
+  const [showAll256, setShowAll256] = useState(false);
+  const [selectedXorKeyLen, setSelectedXorKeyLen] = useState<number>(4);
+  const [manualXorKey, setManualXorKey] = useState('');
+  const [cribText, setCribText] = useState('flag{');
+  const [cribKeyLenHint, setCribKeyLenHint] = useState('');
+
+  // Caesar / Vigenere state
+  const [alphaInput, setAlphaInput] = useState('');
+  const [showAllRot, setShowAllRot] = useState(false);
+  const [vigKey, setVigKey] = useState('');
+  const [vigMode, setVigMode] = useState<'decrypt' | 'encrypt'>('decrypt');
+  const [vigAutoKeyLen, setVigAutoKeyLen] = useState('');
+
+  // Atbash / Rail / Affine state
+  const [classicInput, setClassicInput] = useState('');
+  const [railMin, setRailMin] = useState(2);
+  const [railMax, setRailMax] = useState(10);
+
   useEffect(() => {
     if (incomingPayload?.targetTab !== 'crypto') return;
     if (incomingPayload.subTab !== 'onion' && incomingPayload.subTab !== 'encoding') return;
@@ -58,8 +106,13 @@ export function OnionClassicalLab({
     if (incomingPayload.payload) {
       setOnionInput(incomingPayload.payload);
       setOnionFileBytes(null);
+      setXorRawInput(incomingPayload.payload);
+      setAlphaInput(incomingPayload.payload);
+      setClassicInput(incomingPayload.payload);
+      setMode('onion');
     } else if (incomingPayload.fileRef) {
       const ref = incomingPayload.fileRef;
+      setMode('onion');
       void fetchLocalApi(ref.downloadUrl)
         .then((res) => res.arrayBuffer())
         .then((buf) => {
@@ -164,8 +217,114 @@ export function OnionClassicalLab({
     URL.revokeObjectURL(url);
   }
 
+  // XOR computations
+  const parsedXor = useMemo<{ bytes: Uint8Array; error: string | null }>(() => {
+    if (!xorRawInput.trim()) return { bytes: new Uint8Array(0), error: null };
+    try {
+      return { bytes: parseCipherInput(xorRawInput, xorFormat), error: null };
+    } catch (err) {
+      return {
+        bytes: new Uint8Array(0),
+        error: err instanceof Error ? err.message : 'Invalid ciphertext format',
+      };
+    }
+  }, [xorRawInput, xorFormat]);
+
+  const singleByteCandidates = useMemo(
+    () => bruteSingleByteXor(parsedXor.bytes),
+    [parsedXor.bytes],
+  );
+
+  const keyLengthEstimates = useMemo(
+    () => (parsedXor.bytes.length >= 8 ? estimateXorKeyLengths(parsedXor.bytes, 2, 32) : []),
+    [parsedXor.bytes],
+  );
+
+  const repeatingXorBreak = useMemo(() => {
+    if (parsedXor.bytes.length === 0 || selectedXorKeyLen < 1) return null;
+    return breakRepeatingKeyXor(parsedXor.bytes, selectedXorKeyLen);
+  }, [parsedXor.bytes, selectedXorKeyLen]);
+
+  const manualXorOut = useMemo(() => {
+    if (parsedXor.bytes.length === 0 || !manualXorKey) return '';
+    const keyBytes = new TextEncoder().encode(manualXorKey);
+    return new TextDecoder('utf-8', { fatal: false }).decode(
+      applyRepeatingXor(parsedXor.bytes, keyBytes),
+    );
+  }, [parsedXor.bytes, manualXorKey]);
+
+  const cribHits = useMemo(() => {
+    if (parsedXor.bytes.length === 0 || !cribText) return [];
+    const hintNum = Number.parseInt(cribKeyLenHint, 10);
+    return cribDragXor(
+      parsedXor.bytes,
+      cribText,
+      Number.isFinite(hintNum) && hintNum > 0 ? hintNum : undefined,
+    ).slice(0, 25);
+  }, [parsedXor.bytes, cribText, cribKeyLenHint]);
+
+  // Caesar & Vigenere computations
+  const caesarResults = useMemo(() => bruteCaesar(alphaInput), [alphaInput]);
+  const vigManualOut = useMemo(() => {
+    if (!alphaInput || !vigKey.trim()) return '';
+    return vigMode === 'decrypt'
+      ? vigenereDecrypt(alphaInput, vigKey)
+      : vigenereEncrypt(alphaInput, vigKey);
+  }, [alphaInput, vigKey, vigMode]);
+
+  const vigIocEstimates = useMemo(
+    () => estimateVigenereKeyLengths(alphaInput, 16).slice(0, 8),
+    [alphaInput],
+  );
+
+  const vigAttackSolutions = useMemo(() => {
+    if (!alphaInput.trim()) return [];
+    const len = Number.parseInt(vigAutoKeyLen, 10);
+    return attackVigenere(
+      alphaInput,
+      Number.isFinite(len) && len >= 1 ? len : undefined,
+    );
+  }, [alphaInput, vigAutoKeyLen]);
+
+  // Atbash / Rail / Affine computations
+  const atbashOut = useMemo(() => (classicInput ? atbashTransform(classicInput) : ''), [classicInput]);
+  const railCandidates = useMemo(
+    () => bruteRailFence(classicInput, Math.max(2, railMin), Math.min(20, Math.max(railMin, railMax))),
+    [classicInput, railMin, railMax],
+  );
+  const affineCandidates = useMemo(() => bruteAffine(classicInput).slice(0, 15), [classicInput]);
 
   return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Onion and classical modes">
+          {(
+            [
+              { id: 'onion', label: 'Auto-Unwrap Onion' },
+              { id: 'xor', label: 'XOR Brute-Force & Crib' },
+              { id: 'caesar-vig', label: 'Caesar & Vigenere' },
+              { id: 'other-ciphers', label: 'Atbash / Rail / Affine' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === item.id}
+              onClick={() => setMode(item.id)}
+              className={`tactical-transition rounded border px-3 py-1.5 text-xs font-medium ${
+                mode === item.id
+                  ? 'border-accent/60 bg-subtle text-accent'
+                  : 'border-transparent text-muted hover:border-border hover:bg-canvas/60 hover:text-ink'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {mode === 'onion' && (
         <div className="space-y-4">
           <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
@@ -463,5 +622,567 @@ export function OnionClassicalLab({
             </div>
           )}
         </div>
+      )}
+
+      {mode === 'xor' && (
+        <div className="rounded-lg border border-border bg-surface p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-accent" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-ink">
+                Single-Byte, Repeating-Key &amp; Crib-Drag XOR Lab
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor={`${uid}-xor-format`} className="text-xs text-muted">
+                Input Format:
+              </label>
+              <select
+                id={`${uid}-xor-format`}
+                value={xorFormat}
+                onChange={(e) => setXorFormat(e.target.value as CipherInputFormat)}
+                className="rounded border border-border bg-canvas px-2 py-1 font-mono text-xs text-ink"
+              >
+                <option value="auto">Auto (Hex / Base64 / UTF-8)</option>
+                <option value="hex">Hex</option>
+                <option value="base64">Base64</option>
+                <option value="utf8">Raw UTF-8</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor={`${uid}-xor-input`} className="mb-1 block text-[11px] font-medium text-muted">
+              XOR Ciphertext ({parsedXor.bytes.length} byte{parsedXor.bytes.length === 1 ? '' : 's'} parsed)
+            </label>
+            <textarea
+              id={`${uid}-xor-input`}
+              rows={4}
+              value={xorRawInput}
+              onChange={(e) => setXorRawInput(e.target.value)}
+              placeholder="Paste hex (1c0b0d...), Base64, or raw XOR ciphertext..."
+              className="w-full rounded border border-border bg-canvas p-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
+            />
+            {parsedXor.error && (
+              <p role="alert" className="mt-1 text-xs text-red-300">
+                {parsedXor.error}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 border-b border-border pb-3">
+            {[
+              { id: 'single' as const, label: 'Single-Byte XOR (256 keys)' },
+              { id: 'repeating' as const, label: 'Repeating-Key Hamming & Break' },
+              { id: 'crib' as const, label: 'Crib-Drag (flag{ / custom)' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setXorMode(tab.id)}
+                className={`tactical-transition rounded border px-3 py-1 text-xs font-medium ${
+                  xorMode === tab.id
+                    ? 'border-accent/60 bg-accent/15 text-accent'
+                    : 'border-border bg-canvas text-muted hover:text-ink'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {xorMode === 'single' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted">
+                  Ranked by English character &amp; flag pattern heuristics
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAll256((v) => !v)}
+                  className="rounded border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink hover:border-accent/50"
+                >
+                  {showAll256 ? 'Show Top 20' : `Show All ${singleByteCandidates.length}`}
+                </button>
+              </div>
+              {singleByteCandidates.length > 0 && (
+                <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
+                  {(showAll256 ? singleByteCandidates : singleByteCandidates.slice(0, 20)).map(
+                    (cand) => (
+                      <div
+                        key={cand.key}
+                        className="flex items-center justify-between gap-3 rounded border border-border bg-canvas px-3 py-1.5 font-mono text-xs"
+                      >
+                        <span className="w-28 shrink-0 text-accent">
+                          {cand.keyHex} ({cand.key} '{cand.keyChar}')
+                        </span>
+                        <span className="w-16 shrink-0 text-right text-[11px] text-muted">
+                          {cand.score.toFixed(1)}
+                        </span>
+                        <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <CopyButton value={cand.plaintext} label="Copy" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOnionInput(cand.plaintext);
+                              setMode('onion');
+                            }}
+                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                          >
+                            Onion
+                          </button>
+                        </div>
+                      </div>
+                    ),
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {xorMode === 'repeating' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div className="space-y-2 rounded border border-border bg-canvas p-3">
+                  <div className="text-xs font-semibold text-ink">
+                    Hamming Distance Key-Length Estimates
+                  </div>
+                  {keyLengthEstimates.length === 0 ? (
+                    <p className="text-xs text-muted">
+                      Provide at least 8 bytes of ciphertext to estimate repeating key lengths.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {keyLengthEstimates.slice(0, 12).map((est) => (
+                        <button
+                          key={est.keyLength}
+                          type="button"
+                          onClick={() => setSelectedXorKeyLen(est.keyLength)}
+                          className={`rounded border px-2 py-1 font-mono text-[11px] ${
+                            selectedXorKeyLen === est.keyLength
+                              ? 'border-accent/60 bg-accent/15 text-accent'
+                              : 'border-border bg-surface text-ink hover:border-accent/40'
+                          }`}
+                        >
+                          len={est.keyLength} ({est.normalizedDistance.toFixed(3)})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-2">
+                    <label htmlFor={`${uid}-xor-klen`} className="text-xs text-muted">
+                      Key Length:
+                    </label>
+                    <input
+                      id={`${uid}-xor-klen`}
+                      type="number"
+                      min={1}
+                      max={64}
+                      value={selectedXorKeyLen}
+                      onChange={(e) =>
+                        setSelectedXorKeyLen(
+                          Math.max(1, Math.min(64, Number.parseInt(e.target.value, 10) || 1)),
+                        )
+                      }
+                      className="w-20 rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-ink"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded border border-border bg-canvas p-3">
+                  <label htmlFor={`${uid}-xor-manual-key`} className="block text-xs font-semibold text-ink">
+                    Known Key Decrypt (ASCII Repeating Key)
+                  </label>
+                  <input
+                    id={`${uid}-xor-manual-key`}
+                    type="text"
+                    value={manualXorKey}
+                    onChange={(e) => setManualXorKey(e.target.value)}
+                    placeholder="Enter known key string (e.g. ICE)..."
+                    className="w-full rounded border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                  />
+                  {manualXorOut && (
+                    <div className="space-y-1">
+                      <div className="flex justify-end">
+                        <CopyButton value={manualXorOut} label="Copy" />
+                      </div>
+                      <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-surface p-2 font-mono text-xs text-accent">
+                        {manualXorOut}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {repeatingXorBreak && (
+                <div className="space-y-2 rounded border border-border bg-canvas p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 font-mono">
+                      <span className="font-semibold text-ink">
+                        Auto-Recovered Key (len {repeatingXorBreak.keyLength}):
+                      </span>
+                      <span className="rounded bg-accent/15 px-2 py-0.5 text-accent">
+                        {repeatingXorBreak.keyAscii}
+                      </span>
+                      <span className="text-muted">hex: {repeatingXorBreak.keyHex}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <CopyButton value={repeatingXorBreak.keyAscii} label="Key" />
+                      <CopyButton value={repeatingXorBreak.plaintext} label="Plaintext" />
+                    </div>
+                  </div>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-surface p-2.5 font-mono text-xs text-ink">
+                    {repeatingXorBreak.plaintext}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
+
+          {xorMode === 'crib' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[200px] flex-1">
+                  <label htmlFor={`${uid}-crib`} className="mb-1 block text-xs text-muted">
+                    Known Plaintext Crib
+                  </label>
+                  <input
+                    id={`${uid}-crib`}
+                    type="text"
+                    value={cribText}
+                    onChange={(e) => setCribText(e.target.value)}
+                    placeholder="flag{ or CTF{ or custom crib..."
+                    className="w-full rounded border border-border bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  {['flag{', 'CTF{', 'http://', '{"'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCribText(preset)}
+                      className="rounded border border-border bg-canvas px-2 py-1.5 font-mono text-[11px] text-muted hover:text-accent"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-crib-klen`} className="mb-1 block text-xs text-muted">
+                    Key Length Hint (optional)
+                  </label>
+                  <input
+                    id={`${uid}-crib-klen`}
+                    type="number"
+                    min={1}
+                    max={64}
+                    value={cribKeyLenHint}
+                    onChange={(e) => setCribKeyLenHint(e.target.value)}
+                    placeholder="auto"
+                    className="w-24 rounded border border-border bg-canvas px-2 py-1.5 font-mono text-xs text-ink"
+                  />
+                </div>
+              </div>
+
+              {cribHits.length > 0 && (
+                <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                  {cribHits.map((hit) => (
+                    <div
+                      key={hit.offset}
+                      className="space-y-1 rounded border border-border bg-canvas px-3 py-2 font-mono text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-muted">offset {hit.offset}:</span>
+                          <span className="text-accent">key=&quot;{hit.keyFragmentAscii}&quot;</span>
+                          <span className="text-[11px] text-muted">({hit.keyFragmentHex})</span>
+                          {hit.inferredFullKeyAscii && (
+                            <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] text-accent">
+                              full key: {hit.inferredFullKeyAscii}
+                            </span>
+                          )}
+                        </div>
+                        <CopyButton
+                          value={hit.fullDecryption ?? hit.keyFragmentAscii}
+                          label="Copy"
+                        />
+                      </div>
+                      {hit.fullDecryption && (
+                        <div className="truncate text-[11px] text-ink">{hit.fullDecryption}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'caesar-vig' && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+            <label htmlFor={`${uid}-alpha-input`} className="block text-xs font-semibold text-ink">
+              Ciphertext Input (Caesar &amp; Vigenere)
+            </label>
+            <textarea
+              id={`${uid}-alpha-input`}
+              rows={4}
+              value={alphaInput}
+              onChange={(e) => setAlphaInput(e.target.value)}
+              placeholder="Paste Caesar or Vigenere ciphertext..."
+              className="w-full rounded border border-border bg-canvas p-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                  Caesar / ROT1-25 Frequency Sweep
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowAllRot((v) => !v)}
+                  className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink"
+                >
+                  {showAllRot ? 'Top 8' : 'Show All 25'}
+                </button>
+              </div>
+              {caesarResults.length > 0 && (
+                <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                  {(showAllRot ? caesarResults : caesarResults.slice(0, 8)).map((item) => (
+                    <div
+                      key={item.shift}
+                      className="flex items-center justify-between gap-2 rounded border border-border bg-canvas px-2.5 py-1.5 font-mono text-xs"
+                    >
+                      <span className="w-16 shrink-0 text-accent">ROT{item.shift}</span>
+                      <code className="min-w-0 flex-1 truncate text-ink">{item.plaintext}</code>
+                      <CopyButton value={item.plaintext} label="Copy" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <div className="border-b border-border pb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                  Vigenere Known-Key &amp; IoC Frequency Attack
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`${uid}-vig-key`} className="sr-only">
+                  Vigenere Key
+                </label>
+                <input
+                  id={`${uid}-vig-key`}
+                  type="text"
+                  value={vigKey}
+                  onChange={(e) => setVigKey(e.target.value)}
+                  placeholder="Known Vigenere key..."
+                  className="min-w-[160px] flex-1 rounded border border-border bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink"
+                />
+                <button
+                  type="button"
+                  onClick={() => setVigMode('decrypt')}
+                  className={`rounded border px-2.5 py-1 text-xs ${
+                    vigMode === 'decrypt'
+                      ? 'border-accent/60 bg-accent/15 text-accent'
+                      : 'border-border bg-canvas text-muted'
+                  }`}
+                >
+                  Decrypt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVigMode('encrypt')}
+                  className={`rounded border px-2.5 py-1 text-xs ${
+                    vigMode === 'encrypt'
+                      ? 'border-accent/60 bg-accent/15 text-accent'
+                      : 'border-border bg-canvas text-muted'
+                  }`}
+                >
+                  Encrypt
+                </button>
+              </div>
+
+              {vigManualOut && (
+                <div className="space-y-1 rounded border border-border bg-canvas p-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-muted">
+                    <span>Manual Key Output</span>
+                    <CopyButton value={vigManualOut} label="Copy" />
+                  </div>
+                  <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-accent">
+                    {vigManualOut}
+                  </pre>
+                </div>
+              )}
+
+              {vigIocEstimates.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-muted">
+                    <span>IoC Key-Length Estimates (click to pin)</span>
+                    {vigAutoKeyLen && (
+                      <button
+                        type="button"
+                        onClick={() => setVigAutoKeyLen('')}
+                        className="text-amber-300 hover:underline"
+                      >
+                        Reset Auto
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {vigIocEstimates.map((est) => (
+                      <button
+                        key={est.keyLength}
+                        type="button"
+                        onClick={() => setVigAutoKeyLen(String(est.keyLength))}
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+                          vigAutoKeyLen === String(est.keyLength)
+                            ? 'border-accent/60 bg-accent/15 text-accent'
+                            : 'border-border bg-canvas text-ink'
+                        }`}
+                      >
+                        L={est.keyLength} (IoC {est.ioc.toFixed(4)})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {vigAttackSolutions.length > 0 && (
+                <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                  {vigAttackSolutions.map((sol) => (
+                    <div
+                      key={`${sol.keyLength}-${sol.key}`}
+                      className="space-y-1 rounded border border-border bg-canvas p-2 font-mono text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-accent">
+                          key=&quot;{sol.key}&quot; (len {sol.keyLength}, IoC {sol.ioc.toFixed(3)})
+                        </span>
+                        <CopyButton value={sol.plaintext} label="Copy" />
+                      </div>
+                      <div className="truncate text-[11px] text-ink">{sol.plaintext}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode === 'other-ciphers' && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+            <label htmlFor={`${uid}-classic-input`} className="block text-xs font-semibold text-ink">
+              Ciphertext Input (Atbash, Rail Fence &amp; Affine)
+            </label>
+            <textarea
+              id={`${uid}-classic-input`}
+              rows={4}
+              value={classicInput}
+              onChange={(e) => setClassicInput(e.target.value)}
+              placeholder="Paste Atbash, Rail Fence, or Affine ciphertext..."
+              className="w-full rounded border border-border bg-canvas p-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
+            />
+          </div>
+
+          {atbashOut && (
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                  Atbash Transform (A&lt;-&gt;Z)
+                </h3>
+                <CopyButton value={atbashOut} label="Copy" />
+              </div>
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-canvas p-2.5 font-mono text-xs text-accent">
+                {atbashOut}
+              </pre>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                  Rail Fence Sweep
+                </h3>
+                <div className="flex items-center gap-2 text-xs text-muted">
+                  <label htmlFor={`${uid}-rail-min`}>Rails</label>
+                  <input
+                    id={`${uid}-rail-min`}
+                    type="number"
+                    min={2}
+                    max={15}
+                    value={railMin}
+                    onChange={(e) => setRailMin(Math.max(2, Number.parseInt(e.target.value, 10) || 2))}
+                    className="w-14 rounded border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-ink"
+                  />
+                  <span>to</span>
+                  <label htmlFor={`${uid}-rail-max`} className="sr-only">
+                    Max Rails
+                  </label>
+                  <input
+                    id={`${uid}-rail-max`}
+                    type="number"
+                    min={2}
+                    max={20}
+                    value={railMax}
+                    onChange={(e) => setRailMax(Math.min(20, Number.parseInt(e.target.value, 10) || 10))}
+                    className="w-14 rounded border border-border bg-canvas px-1.5 py-0.5 font-mono text-xs text-ink"
+                  />
+                </div>
+              </div>
+              {railCandidates.length > 0 && (
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                  {railCandidates.map((cand) => (
+                    <div
+                      key={cand.rails}
+                      className="flex items-center justify-between gap-2 rounded border border-border bg-canvas px-2.5 py-1.5 font-mono text-xs"
+                    >
+                      <span className="w-16 shrink-0 text-accent">{cand.rails} rails</span>
+                      <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
+                      <CopyButton value={cand.plaintext} label="Copy" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <div className="border-b border-border pb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                  Affine Cipher Sweep (Top 15 of 312 Key Pairs)
+                </h3>
+              </div>
+              {affineCandidates.length > 0 && (
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                  {affineCandidates.map((cand) => (
+                    <div
+                      key={`${cand.a}-${cand.b}`}
+                      className="flex items-center justify-between gap-2 rounded border border-border bg-canvas px-2.5 py-1.5 font-mono text-xs"
+                    >
+                      <span className="w-24 shrink-0 text-accent">
+                        a={cand.a}, b={cand.b}
+                      </span>
+                      <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
+                      <CopyButton value={cand.plaintext} label="Copy" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
