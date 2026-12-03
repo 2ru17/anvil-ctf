@@ -5,6 +5,7 @@ import express from 'express';
 import { config } from './config.js';
 import { errorHandler } from './errors.js';
 import { archiveRouter } from './routes/archive.js';
+import { cryptoRouter } from './routes/crypto.js';
 import { healthRouter } from './routes/health.js';
 import { knowledgeRouter } from './routes/knowledge.js';
 import { pcapRouter } from './routes/pcap.js';
@@ -29,6 +30,7 @@ export function createWorkbenchServer(): http.Server {
   app.use('/api', healthRouter);
   app.use('/api/triage', triageRouter);
   app.use('/api/archive', archiveRouter);
+  app.use('/api/crypto', cryptoRouter);
   app.use('/api/pcap', pcapRouter);
   app.use('/api/web', webRouter);
   app.use('/api/terminal', terminalExecRouter);

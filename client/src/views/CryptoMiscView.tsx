@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Layers, QrCode, Radar, Shield, Table2 } from 'lucide-react';
+import { KeyRound, Layers, QrCode, Radar, Shield, Table2 } from 'lucide-react';
 import { CsvGeoCruncherLab } from '../components/crypto/CsvGeoCruncherLab';
 import { OnionClassicalLab } from '../components/crypto/OnionClassicalLab';
 import { QrReassemblerLab } from '../components/crypto/QrReassemblerLab';
+import { RsaLab } from '../components/crypto/RsaLab';
 import { SignatureRadarLab } from '../components/crypto/SignatureRadarLab';
 import type {
+  HealthResponse,
   SendToFileRef,
   SendToPayload,
   SendToSubTab,
@@ -14,6 +16,7 @@ import type {
 
 interface CryptoMiscViewProps {
   activeJob: TriageJob | null;
+  health: HealthResponse | null;
   incomingPayload: SendToPayload | null;
   onOpenTriageJob: (job: TriageJob) => void;
   onSendTo: (
@@ -24,10 +27,11 @@ interface CryptoMiscViewProps {
   ) => void;
 }
 
-type CryptoSubTab = 'onion' | 'signatures' | 'qr' | 'csv';
+type CryptoSubTab = 'onion' | 'rsa' | 'signatures' | 'qr' | 'csv';
 
 export const SUB_TABS: { id: CryptoSubTab; label: string; icon: typeof Radar }[] = [
   { id: 'onion', label: 'Onion & Classical', icon: Layers },
+  { id: 'rsa', label: 'RSA Lab', icon: KeyRound },
   { id: 'signatures', label: 'Signature Radar', icon: Radar },
   { id: 'qr', label: 'QR Reassembler', icon: QrCode },
   { id: 'csv', label: 'CSV & Geo Cruncher', icon: Table2 },
@@ -35,6 +39,7 @@ export const SUB_TABS: { id: CryptoSubTab; label: string; icon: typeof Radar }[]
 
 export function CryptoMiscView({
   activeJob,
+  health,
   incomingPayload,
   onOpenTriageJob,
   onSendTo,
@@ -48,6 +53,7 @@ export function CryptoMiscView({
       return;
     }
     if (
+      incomingPayload.subTab === 'rsa' ||
       incomingPayload.subTab === 'signatures' ||
       incomingPayload.subTab === 'qr' ||
       incomingPayload.subTab === 'csv'
@@ -94,6 +100,14 @@ export function CryptoMiscView({
         <OnionClassicalLab
           activeJob={activeJob}
           incomingPayload={incomingPayload}
+          onOpenTriageJob={onOpenTriageJob}
+          onSendTo={onSendTo}
+        />
+      )}
+
+      {subTab === 'rsa' && (
+        <RsaLab
+          health={health}
           onOpenTriageJob={onOpenTriageJob}
           onSendTo={onSendTo}
         />

@@ -16,6 +16,8 @@ import type {
   PcapStreamFormat,
   PcapStreamProto,
   PcapStreamResponse,
+  RsaAttackRequest,
+  RsaAttackResponse,
   SendToFileRef,
   TerminalExecResponse,
   TriageJob,
@@ -348,4 +350,12 @@ export function runKnowledgeRecipe(recipe: string, jobId: string) {
       body: JSON.stringify({ jobId }),
     },
   );
+}
+
+export async function runRsaAttack(body: RsaAttackRequest): Promise<RsaAttackResponse> {
+  return fetchWithSessionToken<RsaAttackResponse>('/api/crypto/rsa-attack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }

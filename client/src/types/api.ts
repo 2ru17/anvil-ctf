@@ -20,6 +20,7 @@ export type SendToSubTab =
   | 'csv'
   | 'encoding'
   | 'onion'
+  | 'rsa'
   | 'http'
   | 'jwt';
 
@@ -382,5 +383,60 @@ export interface HttpRepeaterResponse {
   body: string;
   truncated: boolean;
   isBinary: boolean;
+  error?: string;
+}
+
+export type RsaAttackMode =
+  | 'auto'
+  | 'direct'
+  | 'common_modulus'
+  | 'low_e'
+  | 'wiener'
+  | 'trial_division'
+  | 'fermat'
+  | 'pollard_rho';
+
+export interface RsaAttackRequest {
+  n?: string;
+  e: string;
+  c: string;
+  p?: string;
+  q?: string;
+  dp?: string;
+  e2?: string;
+  c2?: string;
+  attack?: RsaAttackMode;
+  timeoutMs?: number;
+}
+
+export interface RsaAttackAttempt {
+  attack: string;
+  success: boolean;
+  detail: string;
+  durationMs: number;
+}
+
+export interface RsaAttackResponse {
+  installed: boolean;
+  usedPycryptodome: boolean;
+  solved: boolean;
+  attackUsed: string | null;
+  detail?: string;
+  modulusBits: number | null;
+  plaintext: {
+    mDecimal: string;
+    mHex: string;
+    byteLength: number;
+    utf8Preview: string;
+    asciiPreview: string;
+    printableRatio: number;
+  } | null;
+  recoveredFactors: {
+    p: string | null;
+    q: string | null;
+    d: string | null;
+  } | null;
+  attempts: RsaAttackAttempt[];
+  durationMs: number;
   error?: string;
 }

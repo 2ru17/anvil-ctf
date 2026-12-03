@@ -8,6 +8,7 @@ export interface SafeExecOptions {
   timeoutMs?: number;
   maxBufferBytes?: number;
   maxStoredChars?: number;
+  stdin?: string;
 }
 
 export interface SafeExecResult {
@@ -147,9 +148,14 @@ export function safeExecFile(
       return;
     }
 
-    // Close stdin immediately so CLI binaries never hang on interactive password/confirmation prompts.
+    // Close stdin immediately (or write caller payload) so CLI binaries never hang on prompts.
     try {
-      child.stdin?.end();
+      child.stdin?.on('error', () => undefined);
+      if (options.stdin !== undefined) {
+        child.stdin?.end(options.stdin, 'utf8');
+      } else {
+        child.stdin?.end();
+      }
     } catch {
       // ignore closed stdin errors
     }
