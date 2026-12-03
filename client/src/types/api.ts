@@ -440,3 +440,13 @@ export interface RsaAttackResponse {
   durationMs: number;
   error?: string;
 }
+
+export interface JobWordlistResponse {
+  jobId: string | null;
+  jobSeedCount: number;
+  permutationCount: number;
+  miniCount: number;
+  totalCount: number;
+  preview: string[];
+  candidates: string[];
+}

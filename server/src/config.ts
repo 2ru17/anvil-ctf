@@ -19,6 +19,7 @@ export const config = {
   maxExecBufferBytes: 4 * 1024 * 1024,
   maxStoredOutputChars: 131_072,
   rsaScriptPath: path.resolve(__dirname, '../scripts/rsa_attack.py'),
+  miniWordlistPath: path.resolve(__dirname, '../data/ctf-mini-wordlist.txt'),
   clientPublicCyberchefHtml: path.resolve(__dirname, '../../client/public/cyberchef/CyberChef.html'),
   clientDistCyberchefHtml: path.resolve(__dirname, '../../client/dist/cyberchef/CyberChef.html'),
   clientDistDir: path.resolve(__dirname, '../../client/dist'),

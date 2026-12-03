@@ -21,6 +21,7 @@ import {
 import { carveJobArtifacts } from '../triage/carver.js';
 import { getJob, listJobSummaries, saveJob } from '../triage/jobStore.js';
 import { runInitialTriage } from '../triage/runner.js';
+import { buildJobWordlist, getMiniWordlist } from '../triage/wordlistService.js';
 
 interface UploadRequest extends Request {
   anvilJobId?: string;
@@ -128,6 +129,55 @@ export const triageRouter = Router();
 
 triageRouter.get('/jobs', (_req, res) => {
   res.json({ data: listJobSummaries() });
+});
+
+triageRouter.get('/wordlist/mini', async (_req, res, next) => {
+  try {
+    const candidates = await getMiniWordlist();
+    res.json({
+      data: {
+        jobId: null,
+        jobSeedCount: 0,
+        permutationCount: 0,
+        miniCount: candidates.length,
+        totalCount: candidates.length,
+        preview: candidates.slice(0, 60),
+        candidates,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+triageRouter.post('/:jobId/wordlist', async (req, res, next) => {
+  try {
+    const jobId = assertValidJobId(req.params.jobId);
+    const job = getJob(jobId);
+    if (!job) {
+      throw new NotFoundError('Triage job', jobId);
+    }
+
+    const body = req.body as
+      | { includeMini?: unknown; includePermutations?: unknown; maxCandidates?: unknown }
+      | undefined;
+
+    const includeMini = body?.includeMini !== false;
+    const includePermutations = body?.includePermutations !== false;
+    const maxCandidates =
+      typeof body?.maxCandidates === 'number' && Number.isFinite(body.maxCandidates)
+        ? body.maxCandidates
+        : undefined;
+
+    const result = await buildJobWordlist(job, {
+      includeMini,
+      includePermutations,
+      maxCandidates,
+    });
+    res.json({ data: result });
+  } catch (err) {
+    next(err);
+  }
 });
 
 triageRouter.post(

@@ -6,6 +6,7 @@ import type {
   HttpRepeaterRequest,
   HttpRepeaterResponse,
   JobBytesResponse,
+  JobWordlistResponse,
   PatchSliceRequest,
   PcapExportProtocol,
   PcapExportResponse,
@@ -358,4 +359,23 @@ export async function runRsaAttack(body: RsaAttackRequest): Promise<RsaAttackRes
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+export async function fetchMiniWordlist(): Promise<JobWordlistResponse> {
+  const res = await fetchLocalApi('/api/triage/wordlist/mini', { cache: 'no-store' });
+  return parseEnvelope<JobWordlistResponse>(res);
+}
+
+export async function fetchJobWordlist(
+  jobId: string,
+  options: { includeMini?: boolean; includePermutations?: boolean; maxCandidates?: number } = {},
+): Promise<JobWordlistResponse> {
+  return fetchWithSessionToken<JobWordlistResponse>(
+    `/api/triage/${encodeURIComponent(jobId)}/wordlist`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options),
+    },
+  );
 }
