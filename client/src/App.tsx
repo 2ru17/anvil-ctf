@@ -12,6 +12,7 @@ import {
   fetchJobDetail,
   fetchJobs,
 } from './lib/apiClient';
+import { useHandoffNotes } from './lib/useHandoffNotes';
 import type {
   HealthResponse,
   SendToFileRef,
@@ -35,7 +36,9 @@ export function App() {
   const [jobs, setJobs] = useState<TriageJobSummary[]>([]);
   const [activeJob, setActiveJob] = useState<TriageJob | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [noteSelection, setNoteSelection] = useState<{ id: string; commandIndex?: number } | null>(null);
+  const handoff = useHandoffNotes(activeJob);
   const [knowledgeRun, setKnowledgeRun] = useState<KnowledgeRunRequest | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalMode, setTerminalMode] = useState<
@@ -186,6 +189,15 @@ export function App() {
         onOpenSearch={() => setSearchOpen(true)}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        scratchpadOpen={scratchpadOpen}
+        onSetScratchpadOpen={setScratchpadOpen}
+        handoffNotes={handoff.notes}
+        syncEnabled={handoff.syncEnabled}
+        syncState={handoff.syncState}
+        statusesByJob={handoff.statusesByJob}
+        onToggleSync={handoff.toggleSync}
+        onUpdateNotes={handoff.updateNotes}
+        onImportNotes={handoff.importNotes}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
@@ -206,6 +218,12 @@ export function App() {
                 onSelectJob={(jobId) => void selectJob(jobId)}
                 onSendTo={handleSendTo}
                 onOpenInTerminal={handleOpenInTerminal}
+                handoffNotes={handoff.notes}
+                syncEnabled={handoff.syncEnabled}
+                syncState={handoff.syncState}
+                onToggleSync={handoff.toggleSync}
+                onUpdateNotes={handoff.updateNotes}
+                onImportNotes={handoff.importNotes}
               />
             )}
             {activeTab === 'forensics' && (
@@ -287,6 +305,7 @@ export function App() {
         onOpenNote={handleOpenNote}
         onSelectJob={(jobId) => void selectJob(jobId)}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        onToggleScratchpad={() => setScratchpadOpen((prev) => !prev)}
         onRefreshHealth={() => void refreshHealth(true)}
       />
     </div>

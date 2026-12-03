@@ -21,6 +21,7 @@ import {
 import { carveJobArtifacts } from '../triage/carver.js';
 import { getJob, listJobSummaries, saveJob } from '../triage/jobStore.js';
 import { runInitialTriage } from '../triage/runner.js';
+import type { HandoffNotes, HandoffStatus } from '../triage/types.js';
 import { buildJobWordlist, getMiniWordlist } from '../triage/wordlistService.js';
 
 interface UploadRequest extends Request {
@@ -569,6 +570,151 @@ triageRouter.post('/:jobId/patch-slice', async (req, res, next) => {
       next(new NotFoundError('Artifact file'));
       return;
     }
+    next(err);
+  }
+});
+
+const VALID_HANDOFF_STATUSES = new Set<HandoffStatus>([
+  'unsolved',
+  'in_progress',
+  'stuck',
+  'solved',
+]);
+
+function normalizeNotesList(raw: unknown, field: string): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new BadRequestError(`Field "${field}" must be an array of strings`);
+  }
+  if (raw.length > 200) {
+    throw new BadRequestError(`Field "${field}" exceeds maximum of 200 items`);
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (typeof item !== 'string') {
+      throw new BadRequestError(`Field "${field}[${i}]" must be a string`);
+    }
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.includes('\0')) continue;
+    const bounded = trimmed.slice(0, 512);
+    if (!seen.has(bounded)) {
+      seen.add(bounded);
+      out.push(bounded);
+    }
+  }
+  return out;
+}
+
+triageRouter.get('/:jobId/notes', async (req, res, next) => {
+  try {
+    const jobId = assertValidJobId(req.params.jobId);
+    const job = getJob(jobId);
+    if (!job) {
+      throw new NotFoundError('Triage job', jobId);
+    }
+
+    const { targetPath } = await resolveContainedJobPath(jobId, 'notes.json');
+    let stat;
+    try {
+      stat = await fs.lstat(targetPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        res.json({ data: null });
+        return;
+      }
+      throw err;
+    }
+
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1) {
+      throw new ForbiddenError('Invalid handoff notes file');
+    }
+
+    const raw = await fs.readFile(targetPath, 'utf8');
+
+    try {
+      const parsed = JSON.parse(raw) as HandoffNotes;
+      res.json({ data: parsed });
+    } catch {
+      res.json({ data: null });
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+triageRouter.put('/:jobId/notes', async (req, res, next) => {
+  try {
+    const jobId = assertValidJobId(req.params.jobId);
+    const job = getJob(jobId);
+    if (!job) {
+      throw new NotFoundError('Triage job', jobId);
+    }
+
+    const body = req.body as
+      | {
+          status?: unknown;
+          foundFlags?: unknown;
+          testedPasswords?: unknown;
+          deadEnds?: unknown;
+          freeformNotes?: unknown;
+        }
+      | undefined;
+
+    if (!body || typeof body !== 'object') {
+      throw new BadRequestError('JSON request body is required');
+    }
+
+    const statusRaw = typeof body.status === 'string' ? body.status.trim() : 'unsolved';
+    if (!VALID_HANDOFF_STATUSES.has(statusRaw as HandoffStatus)) {
+      throw new BadRequestError(
+        'Field "status" must be unsolved, in_progress, stuck, or solved',
+      );
+    }
+
+    const foundFlags = normalizeNotesList(body.foundFlags, 'foundFlags');
+    const testedPasswords = normalizeNotesList(body.testedPasswords, 'testedPasswords');
+    const deadEnds = normalizeNotesList(body.deadEnds, 'deadEnds');
+
+    let freeformNotes = '';
+    if (body.freeformNotes !== undefined && body.freeformNotes !== null) {
+      if (typeof body.freeformNotes !== 'string') {
+        throw new BadRequestError('Field "freeformNotes" must be a string');
+      }
+      if (body.freeformNotes.length > 65_536) {
+        throw new BadRequestError('Field "freeformNotes" exceeds 64 KB limit');
+      }
+      freeformNotes = body.freeformNotes.replace(/\0/g, '');
+    }
+
+    const notes: HandoffNotes = {
+      version: 1,
+      jobId,
+      filename: job.identity.sanitizedName,
+      status: statusRaw as HandoffStatus,
+      foundFlags,
+      testedPasswords,
+      deadEnds,
+      freeformNotes,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const { jobRoot, targetPath } = await resolveContainedJobPath(jobId, 'notes.json');
+    const tempPath = path.join(jobRoot, `.notes-${crypto.randomUUID()}`);
+    await fs.writeFile(tempPath, JSON.stringify(notes, null, 2), {
+      flag: 'wx',
+      mode: 0o600,
+    });
+    try {
+      await fs.rename(tempPath, targetPath);
+    } catch (renameErr) {
+      await fs.rm(tempPath, { force: true }).catch(() => undefined);
+      throw renameErr;
+    }
+
+    res.json({ data: notes });
+  } catch (err) {
     next(err);
   }
 });

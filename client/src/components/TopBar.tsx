@@ -2,13 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ChevronDown,
+  ClipboardList,
   FileCode2,
   RefreshCw,
   Search,
   Shield,
   TerminalSquare,
 } from 'lucide-react';
+import {
+  HANDOFF_STATUS_META,
+  type HandoffNotes,
+  type HandoffStatus,
+} from '../lib/handoffNotes';
+import type { NotesSyncState } from '../lib/useHandoffNotes';
 import type { HealthResponse, TriageJob, TriageJobSummary } from '../types/api';
+import { HandoffScratchpad } from './triage/HandoffScratchpad';
 
 interface TopBarProps {
   health: HealthResponse | null;
@@ -20,6 +28,15 @@ interface TopBarProps {
   onOpenSearch: () => void;
   terminalOpen: boolean;
   onToggleTerminal: () => void;
+  scratchpadOpen: boolean;
+  onSetScratchpadOpen: (open: boolean) => void;
+  handoffNotes: HandoffNotes | null;
+  syncEnabled: boolean;
+  syncState: NotesSyncState;
+  statusesByJob: Record<string, HandoffStatus>;
+  onToggleSync: (enabled: boolean) => void;
+  onUpdateNotes: (updater: (prev: HandoffNotes) => HandoffNotes) => void;
+  onImportNotes: (imported: HandoffNotes) => void;
 }
 
 export function TopBar({
@@ -32,11 +49,21 @@ export function TopBar({
   onOpenSearch,
   terminalOpen,
   onToggleTerminal,
+  scratchpadOpen,
+  onSetScratchpadOpen,
+  handoffNotes,
+  syncEnabled,
+  syncState,
+  statusesByJob,
+  onToggleSync,
+  onUpdateNotes,
+  onImportNotes,
 }: TopBarProps) {
   const [healthOpen, setHealthOpen] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
   const healthRef = useRef<HTMLDivElement | null>(null);
   const jobsRef = useRef<HTMLDivElement | null>(null);
+  const scratchRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -47,16 +74,20 @@ export function TopBar({
       if (jobsRef.current && !jobsRef.current.contains(target)) {
         setJobsOpen(false);
       }
+      if (scratchRef.current && !scratchRef.current.contains(target)) {
+        onSetScratchpadOpen(false);
+      }
     }
     function handleEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
-      for (const ref of [healthRef, jobsRef]) {
+      for (const ref of [healthRef, jobsRef, scratchRef]) {
         if (ref.current?.contains(document.activeElement)) {
           ref.current.querySelector('button')?.focus();
         }
       }
       setHealthOpen(false);
       setJobsOpen(false);
+      onSetScratchpadOpen(false);
     }
     document.addEventListener('keydown', handleEscape);
     document.addEventListener('mousedown', handleOutsideClick);
@@ -64,7 +95,10 @@ export function TopBar({
       document.removeEventListener('keydown', handleEscape);
       document.removeEventListener('mousedown', handleOutsideClick);
     };
-  }, []);
+  }, [onSetScratchpadOpen]);
+
+  const activeStatus = handoffNotes?.status ?? (activeJob ? statusesByJob[activeJob.jobId] : undefined) ?? 'unsolved';
+  const activeStatusMeta = HANDOFF_STATUS_META[activeStatus];
 
   const installedCount = health?.summary.installed ?? 0;
   const totalTools = health?.summary.total ?? 14;
@@ -142,11 +176,22 @@ export function TopBar({
                             {job.jobId.slice(0, 8)} | {job.detectedMime}
                           </div>
                         </div>
-                        {job.flagCount > 0 && (
-                          <span className="shrink-0 rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                            {job.flagCount} flag
-                          </span>
-                        )}
+                        <div className="flex shrink-0 items-center gap-1">
+                          {statusesByJob[job.jobId] && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                                HANDOFF_STATUS_META[statusesByJob[job.jobId] ?? 'unsolved'].badgeClass
+                              }`}
+                            >
+                              {HANDOFF_STATUS_META[statusesByJob[job.jobId] ?? 'unsolved'].label}
+                            </span>
+                          )}
+                          {job.flagCount > 0 && (
+                            <span className="rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                              {job.flagCount} flag
+                            </span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -158,6 +203,45 @@ export function TopBar({
       </div>
 
       <div className="flex items-center gap-2">
+        <div ref={scratchRef} className="lg:relative">
+          <button
+            type="button"
+            aria-label="Toggle handoff scratchpad"
+            aria-expanded={scratchpadOpen}
+            onClick={() => onSetScratchpadOpen(!scratchpadOpen)}
+            className={`tactical-transition flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs ${
+              scratchpadOpen
+                ? 'border-accent/60 bg-accent/15 text-accent'
+                : 'border-border bg-canvas text-ink hover:border-accent/50'
+            }`}
+          >
+            <ClipboardList className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            <span className="hidden md:inline">Handoff</span>
+            {activeJob && (
+              <span
+                className={`hidden sm:inline rounded border px-1.5 py-0.5 font-mono text-[10px] ${activeStatusMeta.badgeClass}`}
+              >
+                {activeStatusMeta.label}
+              </span>
+            )}
+          </button>
+
+          {scratchpadOpen && (
+            <div className="absolute right-2 top-full mt-1.5 max-h-[calc(100dvh-4rem)] max-w-[calc(100vw-1rem)] w-[560px] overflow-y-auto lg:right-0 rounded-md border border-border bg-surface p-3.5 shadow-2xl">
+              <HandoffScratchpad
+                activeJob={activeJob}
+                notes={handoffNotes}
+                syncEnabled={syncEnabled}
+                syncState={syncState}
+                onToggleSync={onToggleSync}
+                onUpdateNotes={onUpdateNotes}
+                onImportNotes={onImportNotes}
+                compact
+              />
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           aria-label="Search workbenches"

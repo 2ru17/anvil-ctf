@@ -106,3 +106,17 @@ export interface TriageJobSummary {
   flagCount: number;
   artifactCount: number;
 }
+
+export type HandoffStatus = 'unsolved' | 'in_progress' | 'stuck' | 'solved';
+
+export interface HandoffNotes {
+  version: 1;
+  jobId: string;
+  filename: string;
+  status: HandoffStatus;
+  foundFlags: string[];
+  testedPasswords: string[];
+  deadEnds: string[];
+  freeformNotes: string;
+  updatedAt: string;
+}

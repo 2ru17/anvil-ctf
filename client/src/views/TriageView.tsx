@@ -4,6 +4,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Binary,
+  ClipboardList,
   Download,
   FileSearch,
   FileUp,
@@ -21,9 +22,12 @@ import {
 } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
 import { ByteEntropySparkline } from '../components/triage/ByteEntropySparkline';
+import { HandoffScratchpad } from '../components/triage/HandoffScratchpad';
 import { HexPatchSlicer } from '../components/triage/HexPatchSlicer';
 import { buildJobFileRef, carveJob, retriageArtifact, uploadTriageFile } from '../lib/apiClient';
 import { formatBytes } from '../lib/clipboard';
+import { HANDOFF_STATUS_META, type HandoffNotes } from '../lib/handoffNotes';
+import type { NotesSyncState } from '../lib/useHandoffNotes';
 import type {
   SendToFileRef,
   SendToSubTab,
@@ -45,9 +49,15 @@ interface TriageViewProps {
     options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
   ) => void;
   onOpenInTerminal: (jobId: string) => void;
+  handoffNotes: HandoffNotes | null;
+  syncEnabled: boolean;
+  syncState: NotesSyncState;
+  onToggleSync: (enabled: boolean) => void;
+  onUpdateNotes: (updater: (prev: HandoffNotes) => HandoffNotes) => void;
+  onImportNotes: (imported: HandoffNotes) => void;
 }
 
-type TriageOutputTab = 'overview' | 'metadata' | 'hex' | 'carving' | 'type-checks';
+type TriageOutputTab = 'overview' | 'metadata' | 'hex' | 'carving' | 'type-checks' | 'notes';
 
 interface FileRouteTarget {
   label: string;
@@ -131,6 +141,12 @@ export function TriageView({
   onSelectJob,
   onSendTo,
   onOpenInTerminal,
+  handoffNotes,
+  syncEnabled,
+  syncState,
+  onToggleSync,
+  onUpdateNotes,
+  onImportNotes,
 }: TriageViewProps) {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -403,6 +419,17 @@ export function TriageView({
                     {tag}
                   </span>
                 ))}
+                {handoffNotes && (
+                  <button
+                    type="button"
+                    onClick={() => setOutputTab('notes')}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                      HANDOFF_STATUS_META[handoffNotes.status].badgeClass
+                    }`}
+                  >
+                    {HANDOFF_STATUS_META[handoffNotes.status].label}
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -491,6 +518,11 @@ export function TriageView({
                   id: 'type-checks' as const,
                   label: `Type Checks (${typeChecks.length})`,
                   icon: Layers,
+                },
+                {
+                  id: 'notes' as const,
+                  label: 'Handoff Scratchpad',
+                  icon: ClipboardList,
                 },
               ].map((tab) => {
                 const Icon = tab.icon;
@@ -1058,6 +1090,18 @@ export function TriageView({
                     </>
                   )}
                 </div>
+              )}
+
+              {outputTab === 'notes' && (
+                <HandoffScratchpad
+                  activeJob={activeJob}
+                  notes={handoffNotes}
+                  syncEnabled={syncEnabled}
+                  syncState={syncState}
+                  onToggleSync={onToggleSync}
+                  onUpdateNotes={onUpdateNotes}
+                  onImportNotes={onImportNotes}
+                />
               )}
             </div>
           </div>

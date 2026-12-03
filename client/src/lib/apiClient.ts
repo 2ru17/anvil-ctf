@@ -1,3 +1,4 @@
+import type { HandoffNotes } from '../lib/handoffNotes';
 import type {
   ArchiveExtractResponse,
   ArchiveProbeResponse,
@@ -480,3 +481,29 @@ export async function searchSqliteDb(
   );
 }
 
+export async function fetchJobNotes(jobId: string): Promise<HandoffNotes | null> {
+  const res = await fetchLocalApi(`/api/triage/${encodeURIComponent(jobId)}/notes`, {
+    cache: 'no-store',
+  });
+  return parseEnvelope<HandoffNotes | null>(res);
+}
+
+export async function saveJobNotes(
+  jobId: string,
+  notes: HandoffNotes,
+): Promise<HandoffNotes> {
+  return fetchWithSessionToken<HandoffNotes>(
+    `/api/triage/${encodeURIComponent(jobId)}/notes`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: notes.status,
+        foundFlags: notes.foundFlags,
+        testedPasswords: notes.testedPasswords,
+        deadEnds: notes.deadEnds,
+        freeformNotes: notes.freeformNotes,
+      }),
+    },
+  );
+}
