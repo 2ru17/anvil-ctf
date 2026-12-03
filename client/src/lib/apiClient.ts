@@ -21,6 +21,9 @@ import type {
   RsaAttackRequest,
   RsaAttackResponse,
   SendToFileRef,
+  SqliteQueryResponse,
+  SqliteSchemaResponse,
+  SqliteSearchResponse,
   SteghideProbeResponse,
   TerminalExecResponse,
   TriageJob,
@@ -423,3 +426,57 @@ export async function probeSteghide(
     },
   );
 }
+
+export async function fetchSqliteSchema(
+  jobId: string,
+  relativePath?: string,
+): Promise<SqliteSchemaResponse> {
+  const qs = new URLSearchParams();
+  if (relativePath) qs.set('relativePath', relativePath);
+  const suffix = qs.toString();
+  const res = await fetchLocalApi(
+    `/api/sqlite/${encodeURIComponent(jobId)}/schema${suffix ? `?${suffix}` : ''}`,
+    { cache: 'no-store' },
+  );
+  return parseEnvelope<SqliteSchemaResponse>(res);
+}
+
+export async function runSqliteQuery(
+  jobId: string,
+  params: {
+    sql?: string;
+    table?: string;
+    limit?: number;
+    offset?: number;
+    relativePath?: string;
+  },
+): Promise<SqliteQueryResponse> {
+  return fetchWithSessionToken<SqliteQueryResponse>(
+    `/api/sqlite/${encodeURIComponent(jobId)}/query`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+}
+
+export async function searchSqliteDb(
+  jobId: string,
+  params: {
+    mode: 'flags' | 'keyword' | 'regex';
+    keyword?: string;
+    maxMatches?: number;
+    relativePath?: string;
+  },
+): Promise<SqliteSearchResponse> {
+  return fetchWithSessionToken<SqliteSearchResponse>(
+    `/api/sqlite/${encodeURIComponent(jobId)}/search`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+}
+

@@ -565,6 +565,14 @@ export function detectDomainTags(
     tags.add('text');
   }
 
+  if (
+    mime.includes('sqlite') ||
+    sig.includes('sqlite') ||
+    ['.sqlite', '.sqlite3', '.db'].includes(ext)
+  ) {
+    tags.add('sqlite');
+  }
+
   return Array.from(tags);
 }
 

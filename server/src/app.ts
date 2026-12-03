@@ -9,6 +9,7 @@ import { cryptoRouter } from './routes/crypto.js';
 import { healthRouter } from './routes/health.js';
 import { knowledgeRouter } from './routes/knowledge.js';
 import { pcapRouter } from './routes/pcap.js';
+import { sqliteRouter } from './routes/sqlite.js';
 import { terminalExecRouter } from './routes/terminalExec.js';
 import { triageRouter } from './routes/triage.js';
 import { webRouter } from './routes/web.js';
@@ -32,6 +33,7 @@ export function createWorkbenchServer(): http.Server {
   app.use('/api/archive', archiveRouter);
   app.use('/api/crypto', cryptoRouter);
   app.use('/api/pcap', pcapRouter);
+  app.use('/api/sqlite', sqliteRouter);
   app.use('/api/web', webRouter);
   app.use('/api/terminal', terminalExecRouter);
   app.use('/api/knowledge', knowledgeRouter);

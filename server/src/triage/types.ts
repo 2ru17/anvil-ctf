@@ -1,6 +1,6 @@
 import type { ExecStatus } from '../exec/safeExec.js';
 
-export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text';
+export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text' | 'sqlite';
 
 export interface TriageCheckResult {
   id: string;

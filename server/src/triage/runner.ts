@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { config } from '../config.js';
 import { safeExecFile, type SafeExecResult } from '../exec/safeExec.js';
 import { resolveBinwalkBinary } from '../exec/toolRegistry.js';
 import {
@@ -363,6 +364,76 @@ export async function runInitialTriage(params: {
         }),
       );
     }
+  }
+
+  if (domainTags.includes('sqlite')) {
+    conditionalTasks.push(
+      safeExecFile('python3', [config.sqliteScriptPath], {
+        stdin: JSON.stringify({ action: 'schema', dbPath: absFile }),
+        timeoutMs: config.sqliteTimeoutMs,
+      }).then((res) => {
+        if (res.status === 'not_installed') {
+          conditionalChecks.push(
+            mapExecToCheck('sqlite-schema', 'SQLite 3 schema summary', 'python3', 'sqlite', res),
+          );
+          return;
+        }
+        let summary = 'SQLite inspection error';
+        let output = res.stdout || res.stderr || 'No schema details produced.';
+        let status = res.status;
+        if (res.status === 'ok') {
+          try {
+            const parsed = JSON.parse(res.stdout) as {
+              ok?: boolean;
+              error?: string;
+              header?: {
+                pageSize?: number;
+                totalPages?: number;
+                totalFreelistPages?: number;
+                textEncoding?: string;
+              };
+              tables?: { name: string; rowCount: number; columns?: { name: string }[] }[];
+              freelistSnippets?: string[];
+            };
+            if (parsed.ok) {
+              const tables = parsed.tables ?? [];
+              const hdr = parsed.header;
+              const lines: string[] = [
+                `Encoding: ${hdr?.textEncoding ?? 'unknown'} | Page Size: ${hdr?.pageSize ?? 0}B | Total Pages: ${hdr?.totalPages ?? 0} | Freelist Pages: ${hdr?.totalFreelistPages ?? 0}`,
+                `Tables (${tables.length}):`,
+                ...tables.map(
+                  (t) =>
+                    `  - ${t.name}: ${t.rowCount} row(s), ${(t.columns ?? []).length} column(s)`,
+                ),
+              ];
+              if (parsed.freelistSnippets && parsed.freelistSnippets.length > 0) {
+                lines.push(`Freelist ASCII snippets (${parsed.freelistSnippets.length}):`);
+                lines.push(...parsed.freelistSnippets.slice(0, 15).map((s) => `  ${s}`));
+              }
+              output = lines.join('\n');
+              summary = `${tables.length} table(s), ${hdr?.totalFreelistPages ?? 0} freelist page(s)`;
+            } else {
+              status = 'nonzero';
+              output = parsed.error || output;
+            }
+          } catch {
+            // Keep raw stdout if JSON parsing fails
+          }
+        }
+        conditionalChecks.push({
+          id: 'sqlite-schema',
+          label: 'SQLite 3 schema summary',
+          tool: 'python3',
+          category: 'sqlite',
+          status,
+          exitCode: res.exitCode,
+          durationMs: res.durationMs,
+          output,
+          ...(res.stderr.trim() ? { errorOutput: res.stderr.trim() } : {}),
+          summary,
+        });
+      }),
+    );
   }
 
   let extraIndicatorSource = '';

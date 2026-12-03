@@ -169,6 +169,14 @@ const TOOL_SPECS: ToolSpec[] = [
     parseVersion: firstNonEmptyLine,
   },
   {
+    name: 'sqlite3',
+    binary: 'sqlite3',
+    category: 'forensics',
+    purpose: 'Read-only SQLite 3 database inspection',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
     name: 'curl',
     binary: 'curl',
     category: 'utility',

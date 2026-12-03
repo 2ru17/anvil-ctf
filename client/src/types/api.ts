@@ -6,7 +6,7 @@ export type WorkbenchTabId =
   | 'osint'
   | 'cyberchef';
 
-export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text';
+export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text' | 'sqlite';
 
 export type SendToSubTab =
   | 'bitplanes'
@@ -15,6 +15,7 @@ export type SendToSubTab =
   | 'audio'
   | 'archive'
   | 'pcap'
+  | 'db-logs'
   | 'signatures'
   | 'qr'
   | 'csv'
@@ -476,4 +477,87 @@ export interface SteghideProbeResponse {
   extractedFiles: TriageArtifact[];
   allArtifacts: TriageArtifact[];
   log: string;
+}
+
+export interface SqliteColumnInfo {
+  cid: number;
+  name: string;
+  type: string;
+  notnull: boolean;
+  pk: boolean;
+}
+
+export interface SqliteTableInfo {
+  name: string;
+  type: 'table' | 'view';
+  sql: string;
+  rowCount: number;
+  columns: SqliteColumnInfo[];
+}
+
+export interface SqliteHeaderInfo {
+  fileSize: number;
+  pageSize: number;
+  totalPages: number;
+  firstFreelistPage: number;
+  totalFreelistPages: number;
+  textEncoding: string;
+}
+
+export interface SqliteSchemaResponse {
+  installed: boolean;
+  relativePath: string;
+  header: SqliteHeaderInfo | null;
+  tables: SqliteTableInfo[];
+  indexes: { name: string; table: string; sql: string }[];
+  triggers: { name: string; table: string; sql: string }[];
+  freelistSnippets: string[];
+  durationMs?: number;
+  error?: string;
+}
+
+export type SqliteCellValue =
+  | null
+  | string
+  | number
+  | boolean
+  | {
+      __blob: true;
+      byteLength: number;
+      hexPreview: string;
+      asciiPreview: string;
+    };
+
+export interface SqliteQueryResponse {
+  installed: boolean;
+  relativePath: string;
+  sql?: string;
+  columns: string[];
+  rows: SqliteCellValue[][];
+  rowCount: number;
+  truncated: boolean;
+  limit?: number;
+  durationMs?: number;
+  error?: string;
+}
+
+export interface SqliteSearchHit {
+  source: 'table' | 'freelist';
+  table: string;
+  column: string;
+  rowId: number | string;
+  value: string;
+  rowPreview: string;
+}
+
+export interface SqliteSearchResponse {
+  installed: boolean;
+  relativePath: string;
+  mode: 'flags' | 'keyword' | 'regex';
+  tablesScanned: number;
+  matchCount: number;
+  truncated: boolean;
+  matches: SqliteSearchHit[];
+  durationMs?: number;
+  error?: string;
 }

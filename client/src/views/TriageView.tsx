@@ -62,6 +62,7 @@ const FILE_ROUTE_TARGETS: FileRouteTarget[] = [
   { label: 'Audio Lab', shortLabel: 'Audio', tab: 'forensics', subTab: 'audio' },
   { label: 'PCAP Inspector', shortLabel: 'PCAP', tab: 'forensics', subTab: 'pcap' },
   { label: 'Archive Probe', shortLabel: 'Archive', tab: 'forensics', subTab: 'archive' },
+  { label: 'DB & Logs', shortLabel: 'DB/Logs', tab: 'forensics', subTab: 'db-logs' },
   { label: 'Onion Decoder', shortLabel: 'Onion', tab: 'crypto', subTab: 'onion' },
   { label: 'QR Lab', shortLabel: 'QR', tab: 'crypto', subTab: 'qr' },
   { label: 'CSV Cruncher', shortLabel: 'CSV', tab: 'crypto', subTab: 'csv' },
@@ -965,7 +966,7 @@ export function TriageView({
                 <div className="space-y-3">
                   {typeChecks.length === 0 ? (
                     <div className="rounded border border-border bg-canvas px-4 py-6 text-center text-xs text-muted">
-                      No domain-specific checks (zsteg, steghide, zbarimg, tshark, 7z/unrar, structured text) were triggered for this file type.
+                      No domain-specific checks (zsteg, steghide, zbarimg, tshark, 7z/unrar, sqlite3, structured text) were triggered for this file type.
                     </div>
                   ) : (
                     <>

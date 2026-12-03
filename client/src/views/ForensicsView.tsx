@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Database,
   FileAudio,
   FolderArchive,
   Image as ImageIcon,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ArchiveLayerProbe } from '../components/forensics/ArchiveLayerProbe';
 import { AudioStegoLab } from '../components/forensics/AudioStegoLab';
+import { DbLogsInspectorLab } from '../components/forensics/DbLogsInspectorLab';
 import { ImageBitPlanesLab } from '../components/forensics/ImageBitPlanesLab';
 import { PcapInspectorLab } from '../components/forensics/PcapInspectorLab';
 import { StructureRepairLab } from '../components/forensics/StructureRepairLab';
@@ -38,7 +40,14 @@ interface ForensicsViewProps {
   ) => void;
 }
 
-type ForensicsSubTab = 'bitplanes' | 'visual-crypto' | 'structure' | 'audio' | 'archive' | 'pcap';
+type ForensicsSubTab =
+  | 'bitplanes'
+  | 'visual-crypto'
+  | 'structure'
+  | 'audio'
+  | 'archive'
+  | 'pcap'
+  | 'db-logs';
 
 export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageIcon }[] = [
   { id: 'bitplanes', label: 'Image Bit-Planes', icon: ImageIcon },
@@ -47,6 +56,7 @@ export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageI
   { id: 'audio', label: 'Audio Stego', icon: FileAudio },
   { id: 'archive', label: 'Archive & Steghide', icon: FolderArchive },
   { id: 'pcap', label: 'Network / PCAP', icon: Network },
+  { id: 'db-logs', label: 'DB & Logs', icon: Database },
 ];
 
 export function ForensicsView({
@@ -68,7 +78,8 @@ export function ForensicsView({
       incomingPayload.subTab === 'structure' ||
       incomingPayload.subTab === 'audio' ||
       incomingPayload.subTab === 'archive' ||
-      incomingPayload.subTab === 'pcap'
+      incomingPayload.subTab === 'pcap' ||
+      incomingPayload.subTab === 'db-logs'
     ) {
       setSubTab(incomingPayload.subTab);
     }
@@ -160,6 +171,17 @@ export function ForensicsView({
           incomingFileRef={incomingPayload?.subTab === 'pcap' ? routedFileRef : undefined}
           onJobLoaded={onJobLoaded}
           onOpenTriageJob={onOpenTriageJob}
+          onSendTo={onSendTo}
+        />
+      )}
+
+      {subTab === 'db-logs' && (
+        <DbLogsInspectorLab
+          activeJob={activeJob}
+          jobs={jobs}
+          health={health}
+          incomingPayload={incomingPayload}
+          incomingFileRef={incomingPayload?.subTab === 'db-logs' ? routedFileRef : undefined}
           onSendTo={onSendTo}
         />
       )}
