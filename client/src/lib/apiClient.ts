@@ -1,5 +1,6 @@
 import type {
   ArchiveExtractResponse,
+  ArchiveProbeResponse,
   BootstrapResponse,
   CarveResponse,
   HealthResponse,
@@ -20,6 +21,7 @@ import type {
   RsaAttackRequest,
   RsaAttackResponse,
   SendToFileRef,
+  SteghideProbeResponse,
   TerminalExecResponse,
   TriageJob,
   TriageJobSummary,
@@ -376,6 +378,48 @@ export async function fetchJobWordlist(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(options),
+    },
+  );
+}
+
+export async function probeArchivePasswords(
+  jobId: string,
+  params: {
+    relativePath?: string;
+    useJobWordlist?: boolean;
+    includeMini?: boolean;
+    customPasswords?: string[];
+    maxAttempts?: number;
+  } = {},
+): Promise<ArchiveProbeResponse> {
+  return fetchWithSessionToken<ArchiveProbeResponse>(
+    `/api/archive/${encodeURIComponent(jobId)}/probe`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+}
+
+export async function probeSteghide(
+  jobId: string,
+  params: {
+    relativePath?: string;
+    password?: string;
+    mode?: 'single' | 'wordlist';
+    useJobWordlist?: boolean;
+    includeMini?: boolean;
+    customPasswords?: string[];
+    maxAttempts?: number;
+  } = {},
+): Promise<SteghideProbeResponse> {
+  return fetchWithSessionToken<SteghideProbeResponse>(
+    `/api/archive/${encodeURIComponent(jobId)}/steghide-probe`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
     },
   );
 }

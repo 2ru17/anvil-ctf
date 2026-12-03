@@ -45,7 +45,7 @@ export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageI
   { id: 'visual-crypto', label: 'Visual Crypto Combiner', icon: Layers },
   { id: 'structure', label: 'Structure Repair', icon: Wrench },
   { id: 'audio', label: 'Audio Stego', icon: FileAudio },
-  { id: 'archive', label: 'Archive Layer Probe', icon: FolderArchive },
+  { id: 'archive', label: 'Archive & Steghide', icon: FolderArchive },
   { id: 'pcap', label: 'Network / PCAP', icon: Network },
 ];
 
@@ -143,6 +143,7 @@ export function ForensicsView({
         <ArchiveLayerProbe
           activeJob={activeJob}
           jobs={jobs}
+          health={health}
           incomingFileRef={incomingPayload?.subTab === 'archive' ? routedFileRef : undefined}
           onJobLoaded={onJobLoaded}
           onOpenTriageJob={onOpenTriageJob}

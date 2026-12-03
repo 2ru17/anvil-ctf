@@ -6,10 +6,14 @@ import type {
   SendToFileRef,
   SendToPayload,
   SendToSubTab,
+  TriageJob,
+  TriageJobSummary,
   WorkbenchTabId,
 } from '../types/api';
 
 interface WebLabViewProps {
+  activeJob: TriageJob | null;
+  jobs: TriageJobSummary[];
   incomingPayload: SendToPayload | null;
   onSendTo: (
     targetTab: WorkbenchTabId,
@@ -21,7 +25,7 @@ interface WebLabViewProps {
 
 type WebSubTab = 'http' | 'jwt';
 
-export function WebLabView({ incomingPayload, onSendTo }: WebLabViewProps) {
+export function WebLabView({ activeJob, jobs, incomingPayload, onSendTo }: WebLabViewProps) {
   const [subTab, setSubTab] = useState<WebSubTab>('http');
 
   useEffect(() => {
@@ -72,7 +76,13 @@ export function WebLabView({ incomingPayload, onSendTo }: WebLabViewProps) {
         <HttpRepeaterLab incomingUrl={routedPayload} onSendTo={onSendTo} />
       )}
 
-      {subTab === 'jwt' && <JwtInspectorLab incomingJwt={routedPayload} />}
+      {subTab === 'jwt' && (
+        <JwtInspectorLab
+          incomingJwt={routedPayload}
+          activeJob={activeJob}
+          jobs={jobs}
+        />
+      )}
     </div>
   );
 }

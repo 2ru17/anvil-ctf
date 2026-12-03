@@ -230,6 +230,8 @@ export function App() {
             )}
             {activeTab === 'web' && (
               <WebLabView
+                activeJob={activeJob}
+                jobs={jobs}
                 incomingPayload={sendToPayload}
                 onSendTo={handleSendTo}
               />

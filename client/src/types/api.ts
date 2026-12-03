@@ -450,3 +450,30 @@ export interface JobWordlistResponse {
   preview: string[];
   candidates: string[];
 }
+
+export interface ArchiveProbeResponse {
+  installed: boolean;
+  found: boolean;
+  matchedPassword: string | null;
+  tool: '7z' | 'unrar';
+  attempts: number;
+  totalCandidates: number;
+  durationMs: number;
+  timedOut: boolean;
+  extractedFiles: TriageArtifact[];
+  allArtifacts: TriageArtifact[];
+  log: string;
+}
+
+export interface SteghideProbeResponse {
+  installed: boolean;
+  found: boolean;
+  matchedPassword: string | null;
+  attempts: number;
+  totalCandidates: number;
+  durationMs: number;
+  timedOut: boolean;
+  extractedFiles: TriageArtifact[];
+  allArtifacts: TriageArtifact[];
+  log: string;
+}
