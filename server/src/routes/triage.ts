@@ -616,22 +616,38 @@ triageRouter.get('/:jobId/notes', async (req, res, next) => {
     }
 
     const { targetPath } = await resolveContainedJobPath(jobId, 'notes.json');
-    let stat;
+    let file: FileHandle;
     try {
-      stat = await fs.lstat(targetPath);
+      file = await fs.open(
+        targetPath,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
         res.json({ data: null });
         return;
       }
+      if ((err as NodeJS.ErrnoException)?.code === 'ELOOP') {
+        throw new ForbiddenError('Invalid handoff notes file');
+      }
       throw err;
     }
 
-    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1) {
-      throw new ForbiddenError('Invalid handoff notes file');
+    let raw = '';
+    try {
+      const openedPath = await fs.realpath(`/proc/self/fd/${file.fd}`);
+      const stat = await file.stat();
+      if (openedPath !== targetPath || !stat.isFile() || stat.nlink !== 1) {
+        throw new ForbiddenError('Invalid handoff notes file');
+      }
+      if (stat.size > 256 * 1024) {
+        throw new ForbiddenError('Handoff notes file exceeds maximum size');
+      }
+      const buf = await readAllFromHandle(file, stat.size);
+      raw = buf.toString('utf8');
+    } finally {
+      await file.close();
     }
-
-    const raw = await fs.readFile(targetPath, 'utf8');
 
     try {
       const parsed = JSON.parse(raw) as HandoffNotes;

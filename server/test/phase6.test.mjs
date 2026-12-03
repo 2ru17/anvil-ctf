@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 import { createWorkbenchServer } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { probeAllTools } from '../src/exec/toolRegistry.ts';
+import { ensureTriageRoot } from '../src/security/pathContainment.ts';
 import {
   atbashTransform,
   attackVigenere,
@@ -458,13 +459,16 @@ conn.close()
     assert.equal(qData.rows[0][2].__blob, true);
     assert.equal(qData.rows[0][2].hexPreview, 'deadbeef');
 
-    // Reject write/DDL/pragma/stacked statements
+    // Reject write/DDL/pragma/attach/stacked statements
     for (const badSql of [
+      "ATTACH DATABASE '/tmp/anvil_evil.db' AS evil",
+      "/* comment */ ATTACH DATABASE '/tmp/anvil_evil2.db' AS evil2",
       'DELETE FROM users',
       'DROP TABLE users',
       "INSERT INTO users VALUES (9, 'mallory', 'x', NULL)",
       'UPDATE users SET username = "eve"',
       'PRAGMA journal_mode = WAL',
+      'PRAGMA writable_schema = ON',
       'SELECT 1; DROP TABLE users',
     ]) {
       const badRes = await request(`/api/sqlite/${dbJob.jobId}/query`, {
@@ -474,6 +478,15 @@ conn.close()
       });
       assert.equal(badRes.status, 400, `Expected 400 for query: ${badSql}`);
     }
+
+    // Valid WITH CTE read-only query succeeds
+    const cteRes = await request(`/api/sqlite/${dbJob.jobId}/query`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sql: 'WITH names AS (SELECT username FROM users) SELECT * FROM names ORDER BY username' }),
+    });
+    assert.equal(cteRes.status, 200);
+    assert.deepEqual((await cteRes.json()).data.rows, [['alice'], ['bob']]);
 
     // Verify DB file inside job workspace was never mutated
     const storedDbPath = path.join(root, dbJob.jobId, 'input', 'evidence.sqlite');
@@ -743,3 +756,24 @@ test('Client-side Onion decoder, classical crypto, JWT cracker, log analyzer, an
   assert.throws(() => parseImportedHandoffJson('{"status":"invalid"}', 'newjob1234567890'));
 });
 
+test('Per-UID triage root default and permission fix hint', async () => {
+  if (typeof process.getuid === 'function') {
+    assert.equal(config.triageRoot, `/tmp/anvil-triage-${process.getuid()}`);
+  }
+  const badRoot = await fs.mkdtemp(path.join(tmpdir(), 'anvil-perm-'));
+  const prevRoot = config.triageRoot;
+  try {
+    await fs.chmod(badRoot, 0o755);
+    config.triageRoot = badRoot;
+    await assert.rejects(
+      () => ensureTriageRoot(),
+      (err) =>
+        err instanceof Error &&
+        err.message.includes(badRoot) &&
+        err.message.includes('chmod 700'),
+    );
+  } finally {
+    config.triageRoot = prevRoot;
+    await fs.rm(badRoot, { recursive: true, force: true });
+  }
+});

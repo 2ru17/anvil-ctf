@@ -9,7 +9,7 @@ const FILE_COMMANDS = new Map<string, readonly string[]>([
   ['cat', ['--']], ['head', ['--']], ['tail', ['--']], ['wc', ['--']],
   ['stat', ['--']], ['sha256sum', ['--']], ['md5sum', ['--']], ['base64', ['--']],
   ['file', ['--']], ['exiftool', ['--']], ['strings', ['--']], ['xxd', ['-l', '4096', '--']],
-  ['binwalk', ['--']], ['zsteg', ['--']], ['steghide', ['info', '-p', '']],
+  ['binwalk', ['--']], ['binwalk3', ['--']], ['zsteg', ['--']], ['steghide', ['info', '-p', '']],
   ['tshark', ['-n', '-c', '100', '-r']], ['7z', ['l', '-p', '--']], ['unrar', ['l', '-p-', '--']],
   ['zbarimg', ['--quiet', '--']], ['sox', ['--i']], ['jq', ['.']],
 ]);

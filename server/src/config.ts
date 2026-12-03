@@ -7,11 +7,14 @@ const __dirname = path.dirname(__filename);
 
 const parsedPort = Number.parseInt(process.env.ANVIL_SERVER_PORT ?? '4173', 10);
 const parsedMaxUploadMb = Number.parseInt(process.env.ANVIL_MAX_UPLOAD_MB ?? '100', 10);
+const currentUid = typeof process.getuid === 'function' ? process.getuid() : null;
+const defaultTriageRoot =
+  currentUid !== null ? `/tmp/anvil-triage-${currentUid}` : '/tmp/anvil-triage';
 
 export const config = {
   host: '127.0.0.1' as const,
   port: Number.isFinite(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 4173,
-  triageRoot: '/tmp/anvil-triage',
+  triageRoot: defaultTriageRoot,
   maxUploadBytes: Math.max(1, Number.isFinite(parsedMaxUploadMb) ? parsedMaxUploadMb : 100) * 1024 * 1024,
   execTimeoutMs: 15_000,
   carveTimeoutMs: 45_000,

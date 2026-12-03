@@ -157,7 +157,7 @@ def open_readonly_connection(db_path: str, deadline: float) -> sqlite3.Connectio
     base_uri = resolved.as_uri()
     last_exc: Exception | None = None
 
-    for suffix in ("?mode=ro", "?mode=ro&immutable=1"):
+    for suffix in ("?mode=ro&immutable=1", "?mode=ro"):
         try:
             conn = sqlite3.connect(f"{base_uri}{suffix}", uri=True, timeout=2.0)
             conn.execute("PRAGMA query_only = ON;")
@@ -172,6 +172,18 @@ def open_readonly_connection(db_path: str, deadline: float) -> sqlite3.Connectio
 
     raise sqlite3.OperationalError(f"Failed to open SQLite DB read-only: {last_exc}")
 
+
+def schema_readonly_authorizer(
+    action: int,
+    arg1: str | None,
+    arg2: str | None,
+    _db_name: str | None,
+    _trigger_name: str | None,
+) -> int:
+    """Authorizer for internal schema inspection: SELECT/READ, safe functions, and table_info pragma only."""
+    if action == sqlite3.SQLITE_PRAGMA and (arg1 or "").lower() == "table_info":
+        return sqlite3.SQLITE_OK
+    return readonly_user_authorizer(action, arg1, arg2, _db_name, _trigger_name)
 
 
 def readonly_user_authorizer(
@@ -285,6 +297,7 @@ def handle_schema(db_path: str, deadline: float) -> dict[str, Any]:
     header, freelist_snippets = read_sqlite_header_and_freelist(db_path)
     conn = open_readonly_connection(db_path, deadline)
     try:
+        conn.set_authorizer(schema_readonly_authorizer)
         rows = conn.execute(
             "SELECT type, name, tbl_name, sql FROM sqlite_master "
             "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
@@ -446,6 +459,7 @@ def handle_search(payload: dict[str, Any], db_path: str, deadline: float) -> dic
     tables_scanned = 0
 
     try:
+        conn.set_authorizer(schema_readonly_authorizer)
         table_rows = conn.execute(
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name"

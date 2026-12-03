@@ -55,6 +55,7 @@ export function TerminalDrawer({
   const modeRef = useRef(mode);
   const cwdRef = useRef(currentCwd);
   const activeJobIdRef = useRef(activeJobId);
+  const activeJobWorkspaceRef = useRef(activeJobWorkspace);
   const fallbackBufferRef = useRef('');
   const fallbackHistoryRef = useRef<string[]>([]);
   const fallbackHistoryIdxRef = useRef<number>(-1);
@@ -63,6 +64,7 @@ export function TerminalDrawer({
   modeRef.current = mode;
   cwdRef.current = currentCwd;
   activeJobIdRef.current = activeJobId;
+  activeJobWorkspaceRef.current = activeJobWorkspace;
 
   useEffect(() => {
     if (!open) return;
@@ -82,7 +84,7 @@ export function TerminalDrawer({
   );
 
   const writeFallbackPrompt = useCallback((term: Terminal, cwdLabel: string) => {
-    const shortCwd = cwdLabel.replace(/^\/tmp\/anvil-triage\/?/, 'triage/');
+    const shortCwd = cwdLabel.replace(/^\/tmp\/anvil-triage(?:-\d+)?\/?/, 'triage/');
     term.write(`\r\n\x1b[32manvil\x1b[0m:\x1b[36m${shortCwd || 'triage'}\x1b[0m$ `);
   }, []);
 
@@ -399,7 +401,7 @@ export function TerminalDrawer({
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'chdir', jobId: chdirRequest.jobId }));
     } else {
-      setCurrentCwd(`/tmp/anvil-triage/${chdirRequest.jobId}`);
+      setCurrentCwd(activeJobWorkspaceRef.current ?? `/tmp/anvil-triage/${chdirRequest.jobId}`);
     }
     const timer = window.setTimeout(() => {
       fitRef.current?.fit();

@@ -32,10 +32,33 @@ export function sanitizeFilename(rawName: string | undefined): string {
 }
 
 export async function ensureTriageRoot(): Promise<string> {
-  await fs.mkdir(config.triageRoot, { recursive: true, mode: 0o700 });
+  const expectedUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  try {
+    await fs.mkdir(config.triageRoot, { recursive: true, mode: 0o700 });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    throw new ForbiddenError(
+      `Cannot prepare triage root ${config.triageRoot} (${code ?? 'fs error'}). ` +
+        `Remove or fix ownership (for example: sudo rm -rf ${config.triageRoot}) and run anvil-ctf as your regular user (never with sudo).`,
+    );
+  }
   const root = await fs.lstat(config.triageRoot);
-  if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077) !== 0) {
-    throw new ForbiddenError('Triage root must be a private directory owned by the server user');
+  const wrongType = root.isSymbolicLink() || !root.isDirectory();
+  const wrongOwner = expectedUid !== undefined && root.uid !== expectedUid;
+  const tooPermissive = (root.mode & 0o077) !== 0;
+
+  if (wrongType || wrongOwner || tooPermissive) {
+    const reasons: string[] = [];
+    if (wrongType) reasons.push('not a regular directory');
+    if (wrongOwner) reasons.push(`owned by uid ${root.uid}, expected uid ${expectedUid}`);
+    if (tooPermissive) reasons.push(`mode 0${(root.mode & 0o777).toString(8)} must be 0700`);
+    const fixHint = wrongOwner || wrongType
+      ? `sudo rm -rf ${config.triageRoot}`
+      : `chmod 700 ${config.triageRoot}`;
+    throw new ForbiddenError(
+      `Triage root ${config.triageRoot} failed ownership/permission check (${reasons.join('; ')}). ` +
+        `Run "${fixHint}" and restart as your regular user (never run npm with sudo).`,
+    );
   }
   return config.triageRoot;
 }

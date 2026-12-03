@@ -314,7 +314,7 @@ export function TriageView({
                 <h1 className="text-sm font-semibold text-ink">Universal File Triage</h1>
                 <p className="mt-0.5 text-xs text-muted">
                   Drop any binary, image, audio, PCAP, archive, log, CSV, or JSON artifact to run parallel first-pass triage inside{' '}
-                  <code className="font-mono text-ink">/tmp/anvil-triage/&lt;jobId&gt;/</code>.
+                  <code className="font-mono text-ink">/tmp/anvil-triage-&lt;uid&gt;/&lt;jobId&gt;/</code>.
                 </p>
               </div>
             </div>
@@ -441,13 +441,24 @@ export function TriageView({
                   <TerminalSquare className="h-3.5 w-3.5" />
                   Open in Terminal
                 </button>
-                <a
-                  href={`/api/triage/${encodeURIComponent(activeJob.jobId)}/files/${activeJob.inputRelativePath}`}
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadArtifact(
+                      buildJobFileRef(
+                        activeJob.jobId,
+                        activeJob.inputRelativePath,
+                        activeJob.identity.sanitizedName,
+                      ),
+                    ).catch((err) =>
+                      setErrorMsg(err instanceof Error ? err.message : 'Download failed'),
+                    )
+                  }
                   className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink hover:border-accent/50"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Download
-                </a>
+                </button>
               </div>
             </div>
 
