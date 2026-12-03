@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  Cpu,
   Database,
   FileAudio,
+  FileText,
   FolderArchive,
+  HardDrive,
   Image as ImageIcon,
   Layers,
   Network,
@@ -10,7 +13,10 @@ import {
 } from 'lucide-react';
 import { ArchiveLayerProbe } from '../components/forensics/ArchiveLayerProbe';
 import { AudioStegoLab } from '../components/forensics/AudioStegoLab';
+import { BinaryScriptLab } from '../components/forensics/BinaryScriptLab';
 import { DbLogsInspectorLab } from '../components/forensics/DbLogsInspectorLab';
+import { DiskBackupInspectorLab } from '../components/forensics/DiskBackupInspectorLab';
+import { DocumentInspectorLab } from '../components/forensics/DocumentInspectorLab';
 import { ImageBitPlanesLab } from '../components/forensics/ImageBitPlanesLab';
 import { PcapInspectorLab } from '../components/forensics/PcapInspectorLab';
 import { StructureRepairLab } from '../components/forensics/StructureRepairLab';
@@ -46,6 +52,9 @@ type ForensicsSubTab =
   | 'structure'
   | 'audio'
   | 'archive'
+  | 'disk'
+  | 'documents'
+  | 'binary'
   | 'pcap'
   | 'db-logs';
 
@@ -55,6 +64,9 @@ export const SUB_TABS: { id: ForensicsSubTab; label: string; icon: typeof ImageI
   { id: 'structure', label: 'Structure Repair', icon: Wrench },
   { id: 'audio', label: 'Audio Stego', icon: FileAudio },
   { id: 'archive', label: 'Archive & Steghide', icon: FolderArchive },
+  { id: 'disk', label: 'Disk & Backup', icon: HardDrive },
+  { id: 'documents', label: 'Office & PDF', icon: FileText },
+  { id: 'binary', label: 'Binary & Scripts', icon: Cpu },
   { id: 'pcap', label: 'Network / PCAP', icon: Network },
   { id: 'db-logs', label: 'DB & Logs', icon: Database },
 ];
@@ -78,6 +90,9 @@ export function ForensicsView({
       incomingPayload.subTab === 'structure' ||
       incomingPayload.subTab === 'audio' ||
       incomingPayload.subTab === 'archive' ||
+      incomingPayload.subTab === 'disk' ||
+      incomingPayload.subTab === 'documents' ||
+      incomingPayload.subTab === 'binary' ||
       incomingPayload.subTab === 'pcap' ||
       incomingPayload.subTab === 'db-logs'
     ) {
@@ -157,6 +172,34 @@ export function ForensicsView({
           health={health}
           incomingFileRef={incomingPayload?.subTab === 'archive' ? routedFileRef : undefined}
           onJobLoaded={onJobLoaded}
+          onOpenTriageJob={onOpenTriageJob}
+          onSendTo={onSendTo}
+        />
+      )}
+
+      {subTab === 'disk' && (
+        <DiskBackupInspectorLab
+          activeJob={activeJob}
+          jobs={jobs}
+          incomingFileRef={incomingPayload?.subTab === 'disk' ? routedFileRef : undefined}
+          onOpenTriageJob={onOpenTriageJob}
+        />
+      )}
+
+      {subTab === 'documents' && (
+        <DocumentInspectorLab
+          activeJob={activeJob}
+          jobs={jobs}
+          incomingFileRef={incomingPayload?.subTab === 'documents' ? routedFileRef : undefined}
+          onOpenTriageJob={onOpenTriageJob}
+        />
+      )}
+
+      {subTab === 'binary' && (
+        <BinaryScriptLab
+          activeJob={activeJob}
+          jobs={jobs}
+          incomingFileRef={incomingPayload?.subTab === 'binary' ? routedFileRef : undefined}
           onOpenTriageJob={onOpenTriageJob}
           onSendTo={onSendTo}
         />

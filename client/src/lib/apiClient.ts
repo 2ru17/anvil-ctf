@@ -2,13 +2,20 @@ import type { HandoffNotes } from '../lib/handoffNotes';
 import type {
   ArchiveExtractResponse,
   ArchiveProbeResponse,
+  BinaryInspectResponse,
   BootstrapResponse,
   CarveResponse,
+  DiskExtractResponse,
+  DiskInspectResponse,
+  HashCrackResponse,
   HealthResponse,
   HttpRepeaterRequest,
   HttpRepeaterResponse,
   JobBytesResponse,
   JobWordlistResponse,
+  OfficeEntryExtractResponse,
+  OfficeEntryViewResponse,
+  OfficeInspectResponse,
   PatchSliceRequest,
   PcapExportProtocol,
   PcapExportResponse,
@@ -19,6 +26,8 @@ import type {
   PcapStreamFormat,
   PcapStreamProto,
   PcapStreamResponse,
+  PdfDetachResponse,
+  PdfInspectResponse,
   RsaAttackRequest,
   RsaAttackResponse,
   SendToFileRef,
@@ -29,6 +38,7 @@ import type {
   TerminalExecResponse,
   TriageJob,
   TriageJobSummary,
+  UpxUnpackResponse,
   UsbHidResponse,
 } from '../types/api';
 
@@ -504,6 +514,158 @@ export async function saveJobNotes(
         deadEnds: notes.deadEnds,
         freeformNotes: notes.freeformNotes,
       }),
+    },
+  );
+}
+
+export async function runBackendHashCrack(params: {
+  hash: string;
+  format?: string;
+  engine?: 'auto' | 'john' | 'hashcat';
+  jobId?: string;
+  includeMini?: boolean;
+  customWords?: string[];
+  timeoutMs?: number;
+}): Promise<HashCrackResponse> {
+  return fetchWithSessionToken<HashCrackResponse>('/api/crypto/hash-crack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+}
+
+export async function inspectDiskBlob(
+  jobId: string,
+  relativePath?: string,
+): Promise<DiskInspectResponse> {
+  return fetchWithSessionToken<DiskInspectResponse>(
+    `/api/disk/${encodeURIComponent(jobId)}/inspect`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relativePath }),
+    },
+  );
+}
+
+export async function extractDiskItem(
+  jobId: string,
+  params: {
+    relativePath?: string;
+    mode: 'fls-icat' | '7z-entry' | 'decompress';
+    inode?: string;
+    offsetSector?: number;
+    entryPath?: string;
+    compression?: 'gzip' | 'bzip2' | 'xz';
+    outputName?: string;
+  },
+): Promise<DiskExtractResponse> {
+  return fetchWithSessionToken<DiskExtractResponse>(
+    `/api/disk/${encodeURIComponent(jobId)}/extract`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+}
+
+export async function inspectOfficeDoc(
+  jobId: string,
+  relativePath?: string,
+): Promise<OfficeInspectResponse> {
+  return fetchWithSessionToken<OfficeInspectResponse>(
+    `/api/document/${encodeURIComponent(jobId)}/office`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relativePath }),
+    },
+  );
+}
+
+export async function viewOfficeEntry(
+  jobId: string,
+  entryPath: string,
+  relativePath?: string,
+): Promise<OfficeEntryViewResponse> {
+  return fetchWithSessionToken<OfficeEntryViewResponse>(
+    `/api/document/${encodeURIComponent(jobId)}/office-entry`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entryPath, relativePath, mode: 'view' }),
+    },
+  );
+}
+
+export async function extractOfficeEntry(
+  jobId: string,
+  entryPath: string,
+  relativePath?: string,
+): Promise<OfficeEntryExtractResponse> {
+  return fetchWithSessionToken<OfficeEntryExtractResponse>(
+    `/api/document/${encodeURIComponent(jobId)}/office-entry`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entryPath, relativePath, mode: 'extract' }),
+    },
+  );
+}
+
+export async function inspectPdfDoc(
+  jobId: string,
+  relativePath?: string,
+): Promise<PdfInspectResponse> {
+  return fetchWithSessionToken<PdfInspectResponse>(
+    `/api/document/${encodeURIComponent(jobId)}/pdf`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relativePath }),
+    },
+  );
+}
+
+export async function detachPdfAttachment(
+  jobId: string,
+  params: { index: number; outputName?: string; relativePath?: string },
+): Promise<PdfDetachResponse> {
+  return fetchWithSessionToken<PdfDetachResponse>(
+    `/api/document/${encodeURIComponent(jobId)}/pdf-detach`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    },
+  );
+}
+
+export async function inspectBinaryFile(
+  jobId: string,
+  relativePath?: string,
+): Promise<BinaryInspectResponse> {
+  return fetchWithSessionToken<BinaryInspectResponse>(
+    `/api/binary/${encodeURIComponent(jobId)}/inspect`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relativePath }),
+    },
+  );
+}
+
+export async function unpackUpxBinary(
+  jobId: string,
+  relativePath?: string,
+): Promise<UpxUnpackResponse> {
+  return fetchWithSessionToken<UpxUnpackResponse>(
+    `/api/binary/${encodeURIComponent(jobId)}/upx-unpack`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relativePath }),
     },
   );
 }

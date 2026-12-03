@@ -7,23 +7,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     binwalk \
     bubblewrap \
     build-essential \
+    bzip2 \
     ca-certificates \
     curl \
     file \
+    john \
     jq \
     libimage-exiftool-perl \
     p7zip-full \
+    pngcheck \
+    poppler-utils \
     python3 \
     python3-cryptodome \
+    qpdf \
     ruby \
     ruby-dev \
+    sleuthkit \
     sox \
     sqlite3 \
     steghide \
     tshark \
     unrar-free \
     unzip \
+    upx-ucl \
     xxd \
+    xz-utils \
     zbar-tools \
   && gem install zsteg --no-document \
   && rm -rf /var/lib/apt/lists/* /var/lib/gems/*/cache

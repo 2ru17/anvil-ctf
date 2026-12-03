@@ -44,6 +44,10 @@ export function App() {
   const [terminalMode, setTerminalMode] = useState<
     'pty' | 'fallback' | 'connecting' | 'disconnected'
   >('connecting');
+  const [terminalDiagnostic, setTerminalDiagnostic] = useState<string>(
+    'Terminal dormant until opened. Click to activate and connect.',
+  );
+  const [terminalReconnectSeq, setTerminalReconnectSeq] = useState(0);
   const [terminalChdirRequest, setTerminalChdirRequest] = useState<{
     jobId: string;
     seq: number;
@@ -208,7 +212,11 @@ export function App() {
           cyberchefInstalled={health?.cyberchefInstalled ?? false}
         />
 
-        <main className="min-w-0 min-h-0 flex-1 overflow-auto p-2 sm:p-4">
+        <main
+          className={`min-w-0 min-h-0 flex-1 overflow-auto ${
+            activeTab === 'cyberchef' ? 'p-1 sm:p-1.5' : 'p-2 sm:p-4'
+          }`}
+        >
           <ErrorBoundary>
             {activeTab === 'triage' && (
               <TriageView
@@ -285,6 +293,8 @@ export function App() {
         knowledgeRun={knowledgeRun}
         onKnowledgeRunFinished={handleKnowledgeRunFinished}
         onModeChange={setTerminalMode}
+        reconnectRequest={terminalReconnectSeq}
+        onDiagnosticChange={setTerminalDiagnostic}
       />
 
       <StatusBar
@@ -292,7 +302,12 @@ export function App() {
         activeJob={activeJob}
         terminalOpen={terminalOpen}
         terminalMode={terminalMode}
+        terminalDiagnostic={terminalDiagnostic}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        onReconnectTerminal={() => {
+          setTerminalOpen(true);
+          setTerminalReconnectSeq((n) => n + 1);
+        }}
       />
 
       <CommandPalette

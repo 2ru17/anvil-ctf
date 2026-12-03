@@ -39,6 +39,9 @@ export async function loadExistingJobs(): Promise<void> {
         if (parsed.identity && parsed.identity.magicMismatch === undefined) {
           parsed.identity.magicMismatch = null;
         }
+        if (parsed.indicators && !Array.isArray(parsed.indicators.hashes)) {
+          parsed.indicators.hashes = [];
+        }
         jobsMap.set(parsed.jobId, parsed);
       }
     } catch {

@@ -6,7 +6,17 @@ export type WorkbenchTabId =
   | 'osint'
   | 'cyberchef';
 
-export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text' | 'sqlite';
+export type CheckCategory =
+  | 'core'
+  | 'image'
+  | 'audio'
+  | 'pcap'
+  | 'archive'
+  | 'text'
+  | 'sqlite'
+  | 'disk'
+  | 'document'
+  | 'binary';
 
 export type SendToSubTab =
   | 'bitplanes'
@@ -16,11 +26,15 @@ export type SendToSubTab =
   | 'archive'
   | 'pcap'
   | 'db-logs'
+  | 'disk'
+  | 'documents'
+  | 'binary'
   | 'signatures'
   | 'qr'
   | 'csv'
   | 'encoding'
   | 'onion'
+  | 'hashes'
   | 'rsa'
   | 'http'
   | 'jwt';
@@ -85,6 +99,11 @@ export interface Base64SignatureHit {
   sample: string;
 }
 
+export interface DetectedHashHit {
+  hash: string;
+  candidates: string[];
+}
+
 export interface ExtractedIndicators {
   flags: string[];
   urls: string[];
@@ -93,6 +112,7 @@ export interface ExtractedIndicators {
   jwts: string[];
   base64Blobs: string[];
   base64Signatures: Base64SignatureHit[];
+  hashes: DetectedHashHit[];
 }
 
 export interface TriageArtifact {
@@ -559,5 +579,192 @@ export interface SqliteSearchResponse {
   truncated: boolean;
   matches: SqliteSearchHit[];
   durationMs?: number;
+  error?: string;
+}
+
+export interface HashCrackResponse {
+  installed: boolean;
+  engine: 'john' | 'hashcat';
+  formatUsed?: string;
+  cracked: boolean;
+  plaintext: string | null;
+  durationMs: number;
+  wordlistSize: number;
+  log: string;
+}
+
+export interface DiskPartitionEntry {
+  slot: string;
+  startSector: number;
+  endSector: number;
+  lengthSectors: number;
+  description: string;
+}
+
+export interface DiskFsEntry {
+  type: string;
+  deleted: boolean;
+  inode: string;
+  path: string;
+  offsetSector: number;
+}
+
+export interface DiskArchiveEntry {
+  path: string;
+  sizeBytes: number;
+  packedBytes: number;
+  attributes: string;
+  encrypted: boolean;
+}
+
+export interface DiskInspectResponse {
+  relativePath: string;
+  fileDescription: string;
+  mimeType: string;
+  compressedType: 'gzip' | 'bzip2' | 'xz' | null;
+  tools: {
+    '7z': boolean;
+    fls: boolean;
+    icat: boolean;
+    bzip2: boolean;
+    xz: boolean;
+    gzip: boolean;
+  };
+  partitions: DiskPartitionEntry[];
+  fsEntries: DiskFsEntry[];
+  archiveEntries: DiskArchiveEntry[];
+  logs: string[];
+}
+
+export interface DiskExtractResponse {
+  installed: boolean;
+  tool: string;
+  job: TriageJob | null;
+  error?: string;
+}
+
+export interface OfficeEntryItem {
+  path: string;
+  sizeBytes: number;
+  compressedBytes: number;
+  category: 'xml' | 'metadata' | 'comments' | 'media' | 'macro' | 'other';
+}
+
+export interface OfficeInspectResponse {
+  installed: boolean;
+  relativePath: string;
+  format?: string;
+  entryCount?: number;
+  entries?: OfficeEntryItem[];
+  metadata?: Record<string, string>;
+  comments?: { source: string; author: string; date: string; text: string }[];
+  trackedChanges?: { type: string; author: string; date: string; text: string }[];
+  media?: { entryPath: string; sizeBytes: number }[];
+  macros?: {
+    entryPath: string;
+    sizeBytes: number;
+    suspiciousKeywords: string[];
+    strings: string[];
+    decompressedSnippets: string[];
+  }[];
+  textPreview?: string;
+  error?: string;
+}
+
+export interface OfficeEntryViewResponse {
+  installed: boolean;
+  entryPath: string;
+  sizeBytes: number;
+  content: string;
+  truncated: boolean;
+}
+
+export interface OfficeEntryExtractResponse {
+  installed: boolean;
+  job: TriageJob | null;
+  error?: string;
+}
+
+export interface PdfInspectResponse {
+  relativePath: string;
+  tools: {
+    pdfinfo: boolean;
+    pdftotext: boolean;
+    qpdf: boolean;
+    pdfdetach: boolean;
+  };
+  metadata: string;
+  text: string;
+  qpdfOutput: string;
+  qpdfTruncated: boolean;
+  attachments: { index: number; name: string }[];
+  streams: {
+    suspiciousKeys: { key: string; count: number }[];
+    objectCount: number;
+    flateStreams: {
+      index: number;
+      objectHeader: string;
+      compressedBytes: number;
+      decompressedBytes: number;
+      preview: string;
+    }[];
+    trailingAfterEofBytes: number;
+    trailingPreview: string;
+  };
+}
+
+export interface PdfDetachResponse {
+  installed: boolean;
+  job: TriageJob | null;
+  error?: string;
+}
+
+export interface PycDisasmPayload {
+  ok: boolean;
+  disassembled?: boolean;
+  header?: {
+    magicNumber: number;
+    magicHex: string;
+    versionGuess: string;
+    hostPython: string;
+    headerSize: number;
+    mode?: string;
+    mtime?: string;
+    sourceSize?: number;
+    sourceHash?: string;
+  };
+  codeObjects?: { name: string; filename: string; firstLine: number; argCount: number; depth: number }[];
+  constants?: string[];
+  names?: string[];
+  varnames?: string[];
+  freevars?: string[];
+  disassembly?: string;
+  truncated?: boolean;
+  error?: string;
+}
+
+export interface BinaryInspectResponse {
+  relativePath: string;
+  kind: 'elf' | 'pe' | 'pyc' | 'other';
+  upxDetected: boolean;
+  tools: {
+    readelf: boolean;
+    nm: boolean;
+    objdump: boolean;
+    upx: boolean;
+    python3: boolean;
+  };
+  headers: string;
+  sections: string;
+  symbols: string;
+  imports: string;
+  upxInfo: string;
+  pyc: PycDisasmPayload | null;
+}
+
+export interface UpxUnpackResponse {
+  installed: boolean;
+  job: TriageJob | null;
+  log?: string;
   error?: string;
 }

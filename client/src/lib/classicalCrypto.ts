@@ -1,4 +1,5 @@
-import { base64ToBytes, bytesToHex } from './encoding';
+import { autoParseByteStream, type ByteStreamFormat } from './byteStreamParser';
+import { bytesToHex } from './encoding';
 
 const ENGLISH_FREQ: Record<string, number> = {
   a: 0.08167,
@@ -31,7 +32,7 @@ const ENGLISH_FREQ: Record<string, number> = {
 
 const VALID_AFFINE_A = [1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23, 25] as const;
 
-export type CipherInputFormat = 'auto' | 'hex' | 'utf8' | 'base64';
+export type CipherInputFormat = ByteStreamFormat;
 
 export function scoreEnglishText(text: string): number {
   if (!text) return -1000;
@@ -86,59 +87,7 @@ export function scoreEnglishText(text: string): number {
 }
 
 export function parseCipherInput(input: string, format: CipherInputFormat = 'auto'): Uint8Array {
-  const trimmed = input.trim();
-  if (!trimmed) return new Uint8Array(0);
-
-  if (format === 'utf8') {
-    return new TextEncoder().encode(input);
-  }
-
-  if (format === 'hex') {
-    const cleanHex = trimmed.replace(/(?:0x|\\x|[\s,;:-])+/gi, '');
-    if (cleanHex.length === 0 || cleanHex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(cleanHex)) {
-      throw new Error('Invalid hex input: expected even number of hexadecimal digits');
-    }
-    const out = new Uint8Array(cleanHex.length / 2);
-    for (let i = 0; i < out.length; i += 1) {
-      out[i] = Number.parseInt(cleanHex.slice(i * 2, i * 2 + 2), 16);
-    }
-    return out;
-  }
-
-  if (format === 'base64') {
-    return base64ToBytes(trimmed);
-  }
-
-  // Auto-detect hex if clean hex pairs
-  const maybeHex = trimmed.replace(/(?:0x|\\x|[\s,;:-])+/gi, '');
-  if (
-    maybeHex.length >= 4 &&
-    maybeHex.length % 2 === 0 &&
-    /^[0-9a-fA-F]+$/.test(maybeHex) &&
-    (/^(?:(?:0x|\\x)?[0-9a-fA-F]{2}(?:[\s,;:-]+|$))+$/i.test(trimmed) ||
-      (/^[0-9a-fA-F]{8,}$/.test(trimmed) && trimmed.length % 2 === 0))
-  ) {
-    const out = new Uint8Array(maybeHex.length / 2);
-    for (let i = 0; i < out.length; i += 1) {
-      out[i] = Number.parseInt(maybeHex.slice(i * 2, i * 2 + 2), 16);
-    }
-    return out;
-  }
-
-  if (
-    trimmed.length >= 8 &&
-    trimmed.length % 4 === 0 &&
-    /^[A-Za-z0-9+/_-]+={0,2}$/.test(trimmed) &&
-    (/[+/=_-]/.test(trimmed) || /[A-Z]/.test(trimmed) && /\d/.test(trimmed))
-  ) {
-    try {
-      return base64ToBytes(trimmed);
-    } catch {
-      // fall through to UTF-8
-    }
-  }
-
-  return new TextEncoder().encode(input);
+  return autoParseByteStream(input, format);
 }
 
 function bytesToDisplayString(bytes: Uint8Array): string {
@@ -664,4 +613,152 @@ export function bruteAffine(text: string): AffineCandidate[] {
   }
   candidates.sort((a, b) => b.score - a.score);
   return candidates;
+}
+
+export function rot47(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 33 && code <= 126) {
+      out += String.fromCharCode(33 + ((code - 33 + 47) % 94));
+    } else {
+      out += text[i] ?? '';
+    }
+  }
+  return out;
+}
+
+export function applyByteAdditiveShift(bytes: Uint8Array, offset: number): Uint8Array {
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i += 1) {
+    out[i] = ((bytes[i] ?? 0) + offset) & 0xff;
+  }
+  return out;
+}
+
+export function reverseString(text: string): string {
+  return Array.from(text).reverse().join('');
+}
+
+export interface CipherSweepCandidate {
+  id: string;
+  method: 'ROT' | 'ROT47' | 'Byte Shift' | 'XOR' | 'Atbash' | 'Reversed';
+  param: string;
+  plaintext: string;
+  printableRatio: number;
+  cribHit: boolean;
+  score: number;
+}
+
+export function scoreSweepCandidate(
+  text: string,
+  customCrib?: string,
+): { score: number; printableRatio: number; cribHit: boolean } {
+  if (!text) return { score: -1000, printableRatio: 0, cribHit: false };
+  let printable = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if ((code >= 32 && code <= 126) || code === 9 || code === 10 || code === 13) {
+      printable += 1;
+    }
+  }
+  const printableRatio = printable / text.length;
+  let score = scoreEnglishText(text) + printableRatio * 40;
+  const trimmedCrib = customCrib?.trim();
+  const hasDefaultCrib = /\b(?:flag|ctf)\{[^\r\n{}]{2,128}\}/i.test(text);
+  const hasCustomCrib = Boolean(trimmedCrib && text.toLowerCase().includes(trimmedCrib.toLowerCase()));
+  const cribHit = hasDefaultCrib || hasCustomCrib;
+  if (hasDefaultCrib) score += 400;
+  if (hasCustomCrib) score += 450;
+  return {
+    score: Math.round(score * 100) / 100,
+    printableRatio: Math.round(printableRatio * 1000) / 1000,
+    cribHit,
+  };
+}
+
+export function runFinalCipherSweep(
+  bytes: Uint8Array,
+  options: { customCrib?: string; maxResults?: number } = {},
+): CipherSweepCandidate[] {
+  if (bytes.length === 0) return [];
+  const maxResults = Math.min(200, Math.max(5, options.maxResults ?? 40));
+  const customCrib = options.customCrib?.trim();
+  const baseText = bytesToDisplayString(bytes);
+  const candidates: CipherSweepCandidate[] = [];
+  const seenPlaintexts = new Map<string, CipherSweepCandidate>();
+
+  const pushCandidate = (
+    id: string,
+    method: CipherSweepCandidate['method'],
+    param: string,
+    plaintext: string,
+  ) => {
+    const { score, printableRatio, cribHit } = scoreSweepCandidate(plaintext, customCrib);
+    const existing = seenPlaintexts.get(plaintext);
+    const entry: CipherSweepCandidate = {
+      id,
+      method,
+      param,
+      plaintext: plaintext.slice(0, 8192),
+      printableRatio,
+      cribHit,
+      score,
+    };
+    if (!existing) {
+      seenPlaintexts.set(plaintext, entry);
+      candidates.push(entry);
+    } else if (score > existing.score) {
+      existing.score = score;
+    }
+  };
+
+  for (let shift = 1; shift <= 25; shift += 1) {
+    pushCandidate(`rot-${shift}`, 'ROT', `ROT${shift}`, caesarShift(baseText, shift));
+  }
+
+  pushCandidate('rot47', 'ROT47', 'ROT47', rot47(baseText));
+  pushCandidate('atbash', 'Atbash', 'A<->Z', atbashTransform(baseText));
+  pushCandidate('rev-str', 'Reversed', 'reverse(text)', reverseString(baseText));
+
+  const revBytes = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i += 1) {
+    revBytes[i] = bytes[bytes.length - 1 - i] ?? 0;
+  }
+  pushCandidate('rev-bytes', 'Reversed', 'reverse(bytes)', bytesToDisplayString(revBytes));
+
+  for (let offset = -128; offset <= 127; offset += 1) {
+    if (offset === 0) continue;
+    const shifted = applyByteAdditiveShift(bytes, offset);
+    const text = bytesToDisplayString(shifted);
+    pushCandidate(
+      `shift-${offset}`,
+      'Byte Shift',
+      offset > 0 ? `+${offset}` : `${offset}`,
+      text,
+    );
+  }
+
+  for (let key = 1; key <= 255; key += 1) {
+    const xored = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 1) {
+      xored[i] = (bytes[i] ?? 0) ^ key;
+    }
+    const text = bytesToDisplayString(xored);
+    const ch = key >= 0x20 && key <= 0x7e ? ` '${String.fromCharCode(key)}'` : '';
+    pushCandidate(
+      `xor-${key}`,
+      'XOR',
+      `0x${key.toString(16).padStart(2, '0')}${ch}`,
+      text,
+    );
+  }
+
+  candidates.sort(
+    (a, b) =>
+      Number(b.cribHit) - Number(a.cribHit) ||
+      b.score - a.score ||
+      b.printableRatio - a.printableRatio,
+  );
+  return candidates.slice(0, maxResults);
 }

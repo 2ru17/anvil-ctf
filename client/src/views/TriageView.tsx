@@ -22,10 +22,12 @@ import {
 } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
 import { ByteEntropySparkline } from '../components/triage/ByteEntropySparkline';
+import { ExifGpsMapCard } from '../components/triage/ExifGpsMapCard';
 import { HandoffScratchpad } from '../components/triage/HandoffScratchpad';
 import { HexPatchSlicer } from '../components/triage/HexPatchSlicer';
 import { buildJobFileRef, carveJob, retriageArtifact, uploadTriageFile } from '../lib/apiClient';
 import { formatBytes } from '../lib/clipboard';
+import { extractGpsFromExifRows } from '../lib/exifGps';
 import { HANDOFF_STATUS_META, type HandoffNotes } from '../lib/handoffNotes';
 import type { NotesSyncState } from '../lib/useHandoffNotes';
 import type {
@@ -72,6 +74,9 @@ const FILE_ROUTE_TARGETS: FileRouteTarget[] = [
   { label: 'Audio Lab', shortLabel: 'Audio', tab: 'forensics', subTab: 'audio' },
   { label: 'PCAP Inspector', shortLabel: 'PCAP', tab: 'forensics', subTab: 'pcap' },
   { label: 'Archive Probe', shortLabel: 'Archive', tab: 'forensics', subTab: 'archive' },
+  { label: 'Disk & Backup', shortLabel: 'Disk', tab: 'forensics', subTab: 'disk' },
+  { label: 'Office & PDF', shortLabel: 'Doc/PDF', tab: 'forensics', subTab: 'documents' },
+  { label: 'Binary & Scripts', shortLabel: 'Binary', tab: 'forensics', subTab: 'binary' },
   { label: 'DB & Logs', shortLabel: 'DB/Logs', tab: 'forensics', subTab: 'db-logs' },
   { label: 'Onion Decoder', shortLabel: 'Onion', tab: 'crypto', subTab: 'onion' },
   { label: 'QR Lab', shortLabel: 'QR', tab: 'crypto', subTab: 'qr' },
@@ -250,18 +255,23 @@ export function TriageView({
   const activeTypeCheck =
     typeChecks.find((c) => c.id === selectedTypeCheckId) ?? typeChecks[0] ?? null;
 
-  const parsedExifRows = useMemo(() => {
+  const allExifRows = useMemo(() => {
     if (!exifCheck || exifCheck.status === 'not_installed') return [];
-    const rows = parseExifRows(exifCheck.output);
+    return parseExifRows(exifCheck.output);
+  }, [exifCheck]);
+
+  const parsedGps = useMemo(() => extractGpsFromExifRows(allExifRows), [allExifRows]);
+
+  const parsedExifRows = useMemo(() => {
     const q = exifFilter.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
+    if (!q) return allExifRows;
+    return allExifRows.filter(
       (r) =>
         r.group.toLowerCase().includes(q) ||
         r.tag.toLowerCase().includes(q) ||
         r.value.toLowerCase().includes(q),
     );
-  }, [exifCheck, exifFilter]);
+  }, [allExifRows, exifFilter]);
 
   const filteredStringsLines = useMemo(() => {
     if (!stringsCheck || !stringsCheck.output) return [];
@@ -274,6 +284,7 @@ export function TriageView({
   const indicatorHitCount = activeJob
     ? activeJob.indicators.flags.length +
       activeJob.indicators.jwts.length +
+      (activeJob.indicators.hashes?.length ?? 0) +
       activeJob.indicators.urls.length +
       activeJob.indicators.base64Signatures.length +
       activeJob.indicators.base64Blobs.length +
@@ -648,6 +659,19 @@ export function TriageView({
                           onSendTo={onSendTo}
                         />
                         <IndicatorGroup
+                          title="Detected Hashes"
+                          items={(activeJob.indicators.hashes ?? []).map(
+                            (h) => `${h.candidates.join('/')}: ${h.hash}`,
+                          )}
+                          rawValues={(activeJob.indicators.hashes ?? []).map((h) => h.hash)}
+                          sendTarget={{
+                            tab: 'crypto',
+                            subTab: 'hashes',
+                            label: 'Detected hash',
+                          }}
+                          onSendTo={onSendTo}
+                        />
+                        <IndicatorGroup
                           title="JWT Tokens"
                           items={activeJob.indicators.jwts}
                           sendTarget={{ tab: 'web', subTab: 'jwt', label: 'Extracted JWT' }}
@@ -726,6 +750,8 @@ export function TriageView({
                       )}
                     </div>
                   </div>
+
+                  {parsedGps && <ExifGpsMapCard gps={parsedGps} onSendTo={onSendTo} />}
 
                   {!exifCheck || exifCheck.status === 'not_installed' ? (
                     <div className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -928,7 +954,7 @@ export function TriageView({
                         Extracted Artifacts ({activeJob.artifacts.length})
                       </span>
                       <span className="font-mono text-[11px] text-muted">
-                        /tmp/anvil-triage/{activeJob.jobId}/extracted/
+                        {activeJob.workspacePath}/extracted/
                       </span>
                     </div>
 

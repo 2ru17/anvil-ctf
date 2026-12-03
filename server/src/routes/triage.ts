@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
+import { constants } from 'node:fs';
 import fs, { type FileHandle } from 'node:fs/promises';
-import { constants, type Stats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { Router, type Request } from 'express';
@@ -15,6 +15,7 @@ import {
 import {
   assertValidJobId,
   ensureTriageRoot,
+  openVerifiedJobFile,
   resolveContainedJobPath,
   sanitizeFilename,
 } from '../security/pathContainment.js';
@@ -76,44 +77,6 @@ const uploadMiddleware = multer({
     parts: 2,
   },
 });
-
-async function openVerifiedJobFile(
-  jobId: string,
-  relativePath: string,
-): Promise<{
-  file: FileHandle;
-  stat: Stats;
-  targetPath: string;
-  normalizedRelative: string;
-}> {
-  const { targetPath, normalizedRelative } = await resolveContainedJobPath(jobId, relativePath, {
-    requireExisting: true,
-  });
-
-  if (
-    !normalizedRelative.startsWith('input/') &&
-    !normalizedRelative.startsWith('extracted/')
-  ) {
-    throw new ForbiddenError('File reads are restricted to input/ and extracted/ directories');
-  }
-
-  const file = await fs.open(targetPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    // Check the inode actually opened before returning any bytes.
-    const openedPath = await fs.realpath(`/proc/self/fd/${file.fd}`);
-    const stat = await file.stat();
-    if (openedPath !== targetPath || stat.nlink !== 1) {
-      throw new ForbiddenError('Artifact path changed before read');
-    }
-    if (!stat.isFile()) {
-      throw new NotFoundError('Artifact file', normalizedRelative);
-    }
-    return { file, stat, targetPath, normalizedRelative };
-  } catch (err) {
-    await file.close().catch(() => undefined);
-    throw err;
-  }
-}
 
 async function readAllFromHandle(file: FileHandle, sizeBytes: number): Promise<Buffer> {
   const out = Buffer.allocUnsafe(sizeBytes);

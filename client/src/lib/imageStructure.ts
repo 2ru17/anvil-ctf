@@ -52,9 +52,21 @@ export interface JpegMarkerInfo {
   details: string;
 }
 
+export interface JpegDqtTable {
+  id: number;
+  precisionBits: number;
+  values: number[];
+  avgValue: number;
+  lsbHex: string;
+  lsbAscii: string;
+  isUnusedCandidate: boolean;
+}
+
 export interface JpegStructureResult {
   format: 'jpeg';
   markers: JpegMarkerInfo[];
+  markerSummary: { name: string; count: number }[];
+  dqtTables: JpegDqtTable[];
   width: number | null;
   height: number | null;
   eoiEndOffset: number | null;
@@ -348,6 +360,8 @@ export function parseJpegStructure(bytes: Uint8Array): JpegStructureResult | nul
     },
   ];
   const comments: string[] = [];
+  const dqtTables: JpegDqtTable[] = [];
+  const markerCounts = new Map<string, number>([['SOI', 1]]);
   let width: number | null = null;
   let height: number | null = null;
   let eoiEndOffset: number | null = null;
@@ -371,6 +385,7 @@ export function parseJpegStructure(bytes: Uint8Array): JpegStructureResult | nul
 
     const markerHex = `FF${marker.toString(16).padStart(2, '0').toUpperCase()}`;
     const name = jpegMarkerName(marker);
+    markerCounts.set(name, (markerCounts.get(name) ?? 0) + 1);
 
     if (marker === 0xd9) {
       markers.push({
@@ -406,7 +421,52 @@ export function parseJpegStructure(bytes: Uint8Array): JpegStructureResult | nul
     const payloadEnd = pos + segLen;
     let details = '';
 
-    if (marker >= 0xc0 && marker <= 0xc2 && segLen >= 8) {
+    if (marker === 0xdb) {
+      let qPos = payloadStart;
+      const ids: number[] = [];
+      while (qPos < payloadEnd) {
+        const pqTq = bytes[qPos] ?? 0;
+        const pq = (pqTq >> 4) & 0x0f;
+        const tq = pqTq & 0x0f;
+        const elemBytes = pq === 0 ? 1 : 2;
+        qPos += 1;
+        if (qPos + 64 * elemBytes > payloadEnd) break;
+        const values: number[] = [];
+        let sum = 0;
+        for (let k = 0; k < 64; k += 1) {
+          const val =
+            pq === 0
+              ? (bytes[qPos + k] ?? 0)
+              : readUint16BE(bytes, qPos + k * 2);
+          values.push(val);
+          sum += val;
+        }
+        qPos += 64 * elemBytes;
+        const lsbBytes: number[] = [];
+        for (let b = 0; b < 8; b += 1) {
+          let ch = 0;
+          for (let bit = 0; bit < 8; bit += 1) {
+            ch = (ch << 1) | ((values[b * 8 + bit] ?? 0) & 1);
+          }
+          lsbBytes.push(ch);
+        }
+        const lsbHex = lsbBytes.map((x) => x.toString(16).padStart(2, '0')).join(' ');
+        const lsbAscii = lsbBytes
+          .map((x) => (x >= 0x20 && x <= 0x7e ? String.fromCharCode(x) : '.'))
+          .join('');
+        ids.push(tq);
+        dqtTables.push({
+          id: tq,
+          precisionBits: pq === 0 ? 8 : 16,
+          values,
+          avgValue: Math.round((sum / 64) * 10) / 10,
+          lsbHex,
+          lsbAscii,
+          isUnusedCandidate: tq >= 2,
+        });
+      }
+      details = `Table ID(s): ${ids.join(', ')}`;
+    } else if (marker >= 0xc0 && marker <= 0xc2 && segLen >= 8) {
       const precision = bytes[payloadStart] ?? 0;
       const h = readUint16BE(bytes, payloadStart + 1);
       const w = readUint16BE(bytes, payloadStart + 3);
@@ -461,9 +521,16 @@ export function parseJpegStructure(bytes: Uint8Array): JpegStructureResult | nul
       ? buildTrailingInfo(bytes, eoiEndOffset)
       : null;
 
+  const markerSummary = Array.from(markerCounts.entries()).map(([name, count]) => ({
+    name,
+    count,
+  }));
+
   return {
     format: 'jpeg',
     markers,
+    markerSummary,
+    dqtTables,
     width,
     height,
     eoiEndOffset,

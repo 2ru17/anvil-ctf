@@ -2,6 +2,7 @@ import { fetchLocalApi } from '../lib/apiClient';
 import { useEffect, useState } from 'react';
 import { Binary, ExternalLink, Loader2, RefreshCw, Terminal, X } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
+import { ensureCyberChefDarkTheme } from '../lib/cyberchefTheme';
 import { bytesToBase64, utf8ToBase64 } from '../lib/encoding';
 import type { SendToPayload } from '../types/api';
 
@@ -24,7 +25,10 @@ export function CyberChefView({
   healthLoading,
   incomingPayload,
 }: CyberChefViewProps) {
-  const [iframeSrc, setIframeSrc] = useState('/cyberchef/CyberChef.html');
+  const [iframeSrc, setIframeSrc] = useState(() => {
+    ensureCyberChefDarkTheme();
+    return '/cyberchef/CyberChef.html';
+  });
   const [iframeKey, setIframeKey] = useState(0);
   const [loadedLabel, setLoadedLabel] = useState<string | null>(null);
   const [loadedTextPreview, setLoadedTextPreview] = useState<string>('');
@@ -191,17 +195,31 @@ export function CyberChefView({
           </a>
         </div>
       </div>
-      <iframe
-        key={iframeKey}
-        style={{ visibility: searchOpen ? 'hidden' : undefined }}
-        onLoad={event => {
-          // Shortcuts inside the embedded document do not bubble to the parent.
-          event.currentTarget.contentDocument?.addEventListener('keydown', onShortcut, true);
-        }}
-        src={iframeSrc}
-        title="Offline CyberChef"
-        className="h-full w-full flex-1 border-0 bg-canvas"
-      />
+      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+        <iframe
+          key={iframeKey}
+          style={{ visibility: searchOpen ? 'hidden' : undefined }}
+          onLoad={event => {
+            const doc = event.currentTarget.contentDocument;
+            if (!doc) return;
+            // Shortcuts inside the embedded document do not bubble to the parent.
+            doc.addEventListener('keydown', onShortcut, true);
+            if (!doc.getElementById('anvil-cyberchef-fit')) {
+              const styleEl = doc.createElement('style');
+              styleEl.id = 'anvil-cyberchef-fit';
+              styleEl.textContent = `
+                html, body { max-width: 100%; overflow-x: hidden; }
+                #IO .title .btn-toolbar { flex-wrap: wrap; gap: 2px; }
+                #bake-info { max-width: 100%; }
+              `;
+              doc.head?.appendChild(styleEl);
+            }
+          }}
+          src={iframeSrc}
+          title="Offline CyberChef"
+          className="block h-full w-full min-w-[1024px] border-0 bg-canvas"
+        />
+      </div>
     </div>
   );
 }

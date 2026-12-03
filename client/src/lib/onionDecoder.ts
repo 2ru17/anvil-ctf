@@ -1,3 +1,14 @@
+import {
+  tryDecodeBinaryStream,
+  tryDecodeDecimalStream,
+  tryDecodeEscapedHex,
+  tryDecodeHtmlEntities,
+  tryDecodeOctalStream,
+  tryDecodePercentEncoding,
+  tryDecodePrefixedHexStream,
+  tryDecodeUnicodeEscapes,
+} from './byteStreamParser';
+import { runFinalCipherSweep, type CipherSweepCandidate } from './classicalCrypto';
 import { base64ToBytes, bytesToBase64, bytesToHex } from './encoding';
 
 export interface OnionMagicHit {
@@ -27,6 +38,7 @@ export interface OnionResult {
   finalHexPreview: string;
   finalMagic: OnionMagicHit | null;
   stoppedReason: 'plain_text' | 'magic_detected' | 'max_depth' | 'cycle_detected' | 'no_layer';
+  cipherSweep?: CipherSweepCandidate[];
 }
 
 const RECOGNIZED_MAGIC: { name: string; extension: string; prefix: number[]; offset?: number }[] = [
@@ -215,66 +227,23 @@ function tryDecodeUrl(text: string): Uint8Array | null {
   if (!/%[0-9a-fA-F]{2}/.test(trimmed)) return null;
   try {
     const decoded = decodeURIComponent(trimmed);
-    if (decoded === trimmed) return null;
-    return new TextEncoder().encode(decoded);
+    if (decoded !== trimmed) {
+      return new TextEncoder().encode(decoded);
+    }
   } catch {
-    // Fallback byte-level percent decode
-    const out: number[] = [];
-    let changed = false;
-    for (let i = 0; i < trimmed.length; i += 1) {
-      if (
-        trimmed[i] === '%' &&
-        i + 2 < trimmed.length &&
-        /^[0-9a-fA-F]{2}$/.test(trimmed.slice(i + 1, i + 3))
-      ) {
-        out.push(Number.parseInt(trimmed.slice(i + 1, i + 3), 16));
-        i += 2;
-        changed = true;
-      } else {
-        out.push(trimmed.charCodeAt(i) & 0xff);
-      }
-    }
-    return changed ? Uint8Array.from(out) : null;
+    // Fallback to raw byte percent decode
   }
-}
-
-function tryDecodeBinaryBits(text: string): Uint8Array | null {
-  const trimmed = text.trim();
-  if (!/^[01\s,;:|/]+$/.test(trimmed)) return null;
-  const bits = trimmed.replace(/[\s,;:|/]+/g, '');
-  if (bits.length < 16 || bits.length % 8 !== 0) return null;
-  const out = new Uint8Array(bits.length / 8);
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = Number.parseInt(bits.slice(i * 8, i * 8 + 8), 2);
-  }
-  return out;
-}
-
-function tryDecodeOctal(text: string): Uint8Array | null {
-  const trimmed = text.trim();
-  const escapedMatches = trimmed.match(/^(?:\\[0-7]{3})+$/);
-  if (escapedMatches) {
-    const parts = trimmed.slice(1).split('\\');
-    const nums = parts.map((p) => Number.parseInt(p, 8));
-    if (nums.length >= 2 && nums.every((n) => n <= 255)) {
-      return Uint8Array.from(nums);
-    }
-  }
-
-  if (!/^[0-7\s,;:|\\]+$/.test(trimmed)) return null;
-  const tokens = trimmed.split(/[\s,;:|\\]+/).filter(Boolean);
-  if (tokens.length < 4) return null;
-  if (!tokens.every((t) => t.length >= 2 && t.length <= 3 && /^[0-7]+$/.test(t))) {
-    return null;
-  }
-  const nums = tokens.map((t) => Number.parseInt(t, 8));
-  if (nums.some((n) => n > 255)) return null;
-  return Uint8Array.from(nums);
+  return tryDecodePercentEncoding(trimmed);
 }
 
 function tryDecodeHex(text: string): Uint8Array | null {
   const trimmed = text.trim();
-  const hasExplicitPrefix = /(?:0x|\\x)/i.test(trimmed);
+  const escaped = tryDecodeEscapedHex(trimmed);
+  if (escaped) return escaped;
+
+  const prefixed = tryDecodePrefixedHexStream(trimmed);
+  if (prefixed) return prefixed;
+
   const tokens = trimmed.split(/[\s,;:-]+/).filter(Boolean);
 
   let hexStr = '';
@@ -285,8 +254,6 @@ function tryDecodeHex(text: string): Uint8Array | null {
     tokens.every((t) => /^(?:0x|\\x)?[0-9a-fA-F]{2}$/.test(t))
   ) {
     hexStr = tokens.map((t) => t.replace(/^(?:0x|\\x)/i, '')).join('');
-  } else if (hasExplicitPrefix && /^(?:(?:0x|\\x)[0-9a-fA-F]{2}[\s,;:-]*)+$/.test(trimmed)) {
-    hexStr = trimmed.replace(/(?:0x|\\x|[\s,;:-])+/gi, '');
   } else {
     return null;
   }
@@ -487,19 +454,55 @@ async function decodeNextLayer(
     if (a85) return { encoding: 'ASCII85', nextBytes: a85 };
   }
 
-  const urlBytes = tryDecodeUrl(text);
-  if (urlBytes && isPlausibleLayerResult(urlBytes)) {
-    return { encoding: 'URL-Encoding', nextBytes: urlBytes };
+  const escapedHex = tryDecodeEscapedHex(text);
+  if (escapedHex) {
+    return { encoding: 'Escaped Hex (\\xNN)', nextBytes: escapedHex };
   }
 
-  const binBytes = tryDecodeBinaryBits(text);
-  if (binBytes && isPlausibleLayerResult(binBytes)) {
+  const prefixedHex = tryDecodePrefixedHexStream(text);
+  if (prefixedHex) {
+    return { encoding: 'Hex (0xNN)', nextBytes: prefixedHex };
+  }
+
+  const uniBytes = tryDecodeUnicodeEscapes(text);
+  if (uniBytes) {
+    return { encoding: 'Unicode Escapes (\\uXXXX)', nextBytes: uniBytes };
+  }
+
+  const htmlBytes = tryDecodeHtmlEntities(text);
+  if (htmlBytes) {
+    return { encoding: 'HTML Entities', nextBytes: htmlBytes };
+  }
+
+  const urlBytes = tryDecodeUrl(text);
+  if (urlBytes && (isPlausibleLayerResult(urlBytes) || (text.match(/%[0-9a-fA-F]{2}/g)?.length ?? 0) >= 3)) {
+    return { encoding: 'URL-Encoding (%NN)', nextBytes: urlBytes };
+  }
+
+  const binBytes = tryDecodeBinaryStream(text);
+  if (binBytes) {
     return { encoding: 'Binary (8-bit)', nextBytes: binBytes };
   }
 
-  const octBytes = tryDecodeOctal(text);
-  if (octBytes && isPlausibleLayerResult(octBytes)) {
-    return { encoding: 'Octal', nextBytes: octBytes };
+  const octHit = tryDecodeOctalStream(text);
+  if (octHit?.explicit) {
+    return { encoding: 'Octal', nextBytes: octHit.bytes };
+  }
+
+  const decBytes = tryDecodeDecimalStream(text);
+  if (decBytes) {
+    const decPrintable = isPrintableUtf8(decBytes);
+    if (octHit && !decPrintable.isText && isPrintableUtf8(octHit.bytes).isText) {
+      return { encoding: 'Octal', nextBytes: octHit.bytes };
+    }
+    return {
+      encoding: decPrintable.isText ? 'Decimal -> ASCII' : 'Decimal -> Bytes',
+      nextBytes: decBytes,
+    };
+  }
+
+  if (octHit && isPlausibleLayerResult(octHit.bytes)) {
+    return { encoding: 'Octal', nextBytes: octHit.bytes };
   }
 
   const hexBytes = tryDecodeHex(text);
@@ -530,7 +533,7 @@ async function decodeNextLayer(
 
 export async function unwrapOnion(
   input: string | Uint8Array,
-  options: { maxDepth?: number } = {},
+  options: { maxDepth?: number; runCipherSweep?: boolean; customCrib?: string } = {},
 ): Promise<OnionResult> {
   const maxDepth = Math.min(50, Math.max(1, Math.floor(options.maxDepth ?? 20)));
   let currentBytes: Uint8Array =
@@ -596,6 +599,9 @@ export async function unwrapOnion(
 
   const finalUtf8 = isPrintableUtf8(currentBytes);
   const finalMagic = detectRecognizedMagic(currentBytes);
+  const cipherSweep = options.runCipherSweep
+    ? runFinalCipherSweep(currentBytes, { customCrib: options.customCrib })
+    : undefined;
 
   return {
     steps,
@@ -606,5 +612,6 @@ export async function unwrapOnion(
     finalHexPreview: bytesToHex(currentBytes.subarray(0, 128), ' '),
     finalMagic,
     stoppedReason,
+    ...(cipherSweep ? { cipherSweep } : {}),
   };
 }

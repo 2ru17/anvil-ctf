@@ -14,6 +14,7 @@ import {
 import { CopyButton } from '../CopyButton';
 import { fetchLocalApi, uploadBase64Triage } from '../../lib/apiClient';
 import {
+  applyByteAdditiveShift,
   applyRepeatingXor,
   atbashTransform,
   attackVigenere,
@@ -26,6 +27,7 @@ import {
   estimateVigenereKeyLengths,
   estimateXorKeyLengths,
   parseCipherInput,
+  scoreSweepCandidate,
   vigenereDecrypt,
   vigenereEncrypt,
   type CipherInputFormat,
@@ -70,6 +72,9 @@ export function OnionClassicalLab({
     null,
   );
   const [maxDepth, setMaxDepth] = useState(20);
+  const [runCipherSweep, setRunCipherSweep] = useState(true);
+  const [sweepCrib, setSweepCrib] = useState('flag{');
+  const [manualShiftOffset, setManualShiftOffset] = useState(0);
   const [onionRunning, setOnionRunning] = useState(false);
   const [onionError, setOnionError] = useState<string | null>(null);
   const [onionResult, setOnionResult] = useState<OnionResult | null>(null);
@@ -142,8 +147,13 @@ export function OnionClassicalLab({
         setOnionResult(null);
         return;
       }
-      const res = await unwrapOnion(source, { maxDepth });
+      const res = await unwrapOnion(source, {
+        maxDepth,
+        runCipherSweep,
+        customCrib: sweepCrib,
+      });
       setOnionResult(res);
+      setManualShiftOffset(0);
       const nextExpanded: Record<number, boolean> = {};
       if (res.steps.length > 0) {
         const last = res.steps[res.steps.length - 1];
@@ -216,6 +226,28 @@ export function OnionClassicalLab({
     link.remove();
     URL.revokeObjectURL(url);
   }
+
+  function useAsOnionInput(text: string) {
+    setOnionFileBytes(null);
+    setOnionInput(text);
+    setMode('onion');
+  }
+
+  function useAsClassicalInput(text: string) {
+    if (mode === 'xor') setXorRawInput(text);
+    else if (mode === 'caesar-vig') setAlphaInput(text);
+    else if (mode === 'other-ciphers') setClassicInput(text);
+    else setOnionInput(text);
+  }
+
+  const manualShiftPreview = useMemo(() => {
+    if (!onionResult) return null;
+    const raw = base64ToBytes(onionResult.finalBase64);
+    const shifted = applyByteAdditiveShift(raw, manualShiftOffset);
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(shifted);
+    const stats = scoreSweepCandidate(text, sweepCrib);
+    return { text, ...stats };
+  }, [onionResult, manualShiftOffset, sweepCrib]);
 
   // XOR computations
   const parsedXor = useMemo<{ bytes: Uint8Array; error: string | null }>(() => {
@@ -335,7 +367,7 @@ export function OnionClassicalLab({
                     Recursive Auto-Unwrap Onion Decoder
                   </h2>
                   <p className="text-xs text-muted">
-                    Recursively decodes Base64, Base64URL, Base32, Base85/ASCII85, Hex, URL-encoding, Binary, Octal, Zlib/Deflate, and Gzip entirely in-browser.
+                    Recursively decodes Base64, Base64URL, Base32, Base85/ASCII85, Hex (\xNN, 0xNN), Unicode (\uXXXX), HTML entities, URL (%NN), Decimal, Binary, Octal, Zlib, and Gzip entirely in-browser.
                   </p>
                 </div>
               </div>
@@ -402,21 +434,50 @@ export function OnionClassicalLab({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <label htmlFor={`${uid}-max-depth`} className="text-xs text-muted">
-                  Max Depth:
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <label htmlFor={`${uid}-max-depth`} className="text-xs text-muted">
+                    Max Depth:
+                  </label>
+                  <input
+                    id={`${uid}-max-depth`}
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={maxDepth}
+                    onChange={(e) =>
+                      setMaxDepth(Math.min(50, Math.max(1, Number.parseInt(e.target.value, 10) || 20)))
+                    }
+                    className="w-20 rounded border border-border bg-canvas px-2 py-1 font-mono text-xs text-ink focus:border-accent/60 focus:outline-none"
+                  />
+                </div>
+
+                <label htmlFor={`${uid}-cipher-sweep`} className="inline-flex items-center gap-1.5 text-xs text-ink">
+                  <input
+                    id={`${uid}-cipher-sweep`}
+                    type="checkbox"
+                    checked={runCipherSweep}
+                    onChange={(e) => setRunCipherSweep(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Final Cipher Sweep (ROT / Byte Shift / XOR / Atbash / Reverse)
                 </label>
-                <input
-                  id={`${uid}-max-depth`}
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={maxDepth}
-                  onChange={(e) =>
-                    setMaxDepth(Math.min(50, Math.max(1, Number.parseInt(e.target.value, 10) || 20)))
-                  }
-                  className="w-20 rounded border border-border bg-canvas px-2 py-1 font-mono text-xs text-ink focus:border-accent/60 focus:outline-none"
-                />
+
+                {runCipherSweep && (
+                  <div className="flex items-center gap-1.5">
+                    <label htmlFor={`${uid}-sweep-crib`} className="text-xs text-muted">
+                      Crib:
+                    </label>
+                    <input
+                      id={`${uid}-sweep-crib`}
+                      type="text"
+                      value={sweepCrib}
+                      onChange={(e) => setSweepCrib(e.target.value)}
+                      placeholder="flag{ or CTF{"
+                      className="w-28 rounded border border-border bg-canvas px-2 py-1 font-mono text-xs text-ink focus:border-accent/60 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               <button
@@ -471,6 +532,17 @@ export function OnionClassicalLab({
                       <CopyButton value={onionResult.finalText} label="Copy Text" />
                     )}
                     <CopyButton value={onionResult.finalHexPreview} label="Copy Hex" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        useAsOnionInput(
+                          onionResult.finalIsText ? onionResult.finalText : onionResult.finalHexPreview,
+                        )
+                      }
+                      className="rounded border border-border bg-canvas px-2 py-1 text-[11px] text-ink hover:border-accent/50 hover:text-accent"
+                    >
+                      Use Output as Input
+                    </button>
                     <button
                       type="button"
                       disabled={triagingPayload}
@@ -589,6 +661,15 @@ export function OnionClassicalLab({
                               />
                               <button
                                 type="button"
+                                onClick={() =>
+                                  useAsOnionInput(step.isText ? step.textPreview : step.hexPreview)
+                                }
+                                className="rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
+                              >
+                                Use as Input
+                              </button>
+                              <button
+                                type="button"
                                 disabled={triagingPayload}
                                 onClick={() =>
                                   void sendPayloadToTriage(
@@ -619,6 +700,105 @@ export function OnionClassicalLab({
                   </div>
                 </div>
               )}
+
+              {manualShiftPreview && (
+                <div className="rounded-lg border border-border bg-surface p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                        Manual Byte Additive Shift ({manualShiftOffset > 0 ? `+${manualShiftOffset}` : manualShiftOffset})
+                      </h3>
+                      <p className="text-[11px] text-muted">
+                        Shifts every byte of the final layer mod 256 ({Math.round(manualShiftPreview.printableRatio * 100)}% printable).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setManualShiftOffset(0)}
+                        className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-muted hover:text-ink"
+                      >
+                        Reset (0)
+                      </button>
+                      <CopyButton value={manualShiftPreview.text} label="Copy" />
+                      <button
+                        type="button"
+                        onClick={() => useAsOnionInput(manualShiftPreview.text)}
+                        className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent"
+                      >
+                        Use Output as Input
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-[11px] text-muted">-128</span>
+                    <input
+                      aria-label="Manual byte shift offset"
+                      type="range"
+                      min={-128}
+                      max={127}
+                      value={manualShiftOffset}
+                      onChange={(e) => setManualShiftOffset(Number.parseInt(e.target.value, 10) || 0)}
+                      className="flex-1 accent-accent"
+                    />
+                    <span className="font-mono text-[11px] text-muted">+127</span>
+                  </div>
+                  <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-canvas p-2.5 font-mono text-xs text-accent">
+                    {manualShiftPreview.text || '(empty)'}
+                  </pre>
+                </div>
+              )}
+
+              {onionResult.cipherSweep && onionResult.cipherSweep.length > 0 && (
+                <div className="rounded-lg border border-border bg-surface p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                      Final Cipher Sweep (Top {onionResult.cipherSweep.length} Ranked Candidates)
+                    </h3>
+                    <span className="font-mono text-[11px] text-muted">
+                      ROT1-25, ROT47, Byte Shift -128..+127, 1-Byte XOR, Atbash, Reversed
+                    </span>
+                  </div>
+                  <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                    {onionResult.cipherSweep.map((cand) => (
+                      <div
+                        key={cand.id}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-1.5 font-mono text-xs ${
+                          cand.cribHit
+                            ? 'border-accent/60 bg-accent/10'
+                            : 'border-border bg-canvas'
+                        }`}
+                      >
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-accent">
+                            {cand.method}
+                          </span>
+                          <span className="w-24 text-[11px] text-ink">{cand.param}</span>
+                          <span className="w-16 text-[10px] text-muted">
+                            {Math.round(cand.printableRatio * 100)}% asc
+                          </span>
+                          {cand.cribHit && (
+                            <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                              CRIB
+                            </span>
+                          )}
+                        </div>
+                        <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <CopyButton value={cand.plaintext} label="Copy" />
+                          <button
+                            type="button"
+                            onClick={() => useAsOnionInput(cand.plaintext)}
+                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
+                          >
+                            Use as Input
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -644,8 +824,12 @@ export function OnionClassicalLab({
                 onChange={(e) => setXorFormat(e.target.value as CipherInputFormat)}
                 className="rounded border border-border bg-canvas px-2 py-1 font-mono text-xs text-ink"
               >
-                <option value="auto">Auto (Hex / Base64 / UTF-8)</option>
+                <option value="auto">Auto (Hex / Base64 / Dec / Escaped / UTF-8)</option>
                 <option value="hex">Hex</option>
+                <option value="decimal">Decimal (0..255)</option>
+                <option value="octal">Octal</option>
+                <option value="binary">Binary (8-bit)</option>
+                <option value="escaped">Escaped (\xNN / 0xNN / %NN / \uXXXX)</option>
                 <option value="base64">Base64</option>
                 <option value="utf8">Raw UTF-8</option>
               </select>
@@ -723,6 +907,13 @@ export function OnionClassicalLab({
                         <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
                         <div className="flex shrink-0 items-center gap-1">
                           <CopyButton value={cand.plaintext} label="Copy" />
+                          <button
+                            type="button"
+                            onClick={() => useAsClassicalInput(cand.plaintext)}
+                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                          >
+                            Use as Input
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -832,6 +1023,13 @@ export function OnionClassicalLab({
                     <div className="flex items-center gap-1.5">
                       <CopyButton value={repeatingXorBreak.keyAscii} label="Key" />
                       <CopyButton value={repeatingXorBreak.plaintext} label="Plaintext" />
+                      <button
+                        type="button"
+                        onClick={() => useAsClassicalInput(repeatingXorBreak.plaintext)}
+                        className="rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-muted hover:text-accent"
+                      >
+                        Use as Input
+                      </button>
                     </div>
                   </div>
                   <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-surface p-2.5 font-mono text-xs text-ink">
@@ -962,6 +1160,13 @@ export function OnionClassicalLab({
                       <span className="w-16 shrink-0 text-accent">ROT{item.shift}</span>
                       <code className="min-w-0 flex-1 truncate text-ink">{item.plaintext}</code>
                       <CopyButton value={item.plaintext} label="Copy" />
+                      <button
+                        type="button"
+                        onClick={() => useAsClassicalInput(item.plaintext)}
+                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                      >
+                        Use as Input
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1067,7 +1272,16 @@ export function OnionClassicalLab({
                         <span className="text-accent">
                           key=&quot;{sol.key}&quot; (len {sol.keyLength}, IoC {sol.ioc.toFixed(3)})
                         </span>
-                        <CopyButton value={sol.plaintext} label="Copy" />
+                        <div className="flex items-center gap-1">
+                          <CopyButton value={sol.plaintext} label="Copy" />
+                          <button
+                            type="button"
+                            onClick={() => useAsClassicalInput(sol.plaintext)}
+                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                          >
+                            Use as Input
+                          </button>
+                        </div>
                       </div>
                       <div className="truncate text-[11px] text-ink">{sol.plaintext}</div>
                     </div>
@@ -1101,7 +1315,16 @@ export function OnionClassicalLab({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
                   Atbash Transform (A&lt;-&gt;Z)
                 </h3>
-                <CopyButton value={atbashOut} label="Copy" />
+                <div className="flex items-center gap-1.5">
+                  <CopyButton value={atbashOut} label="Copy" />
+                  <button
+                    type="button"
+                    onClick={() => useAsClassicalInput(atbashOut)}
+                    className="rounded border border-border bg-canvas px-2 py-0.5 text-[10px] text-muted hover:text-accent"
+                  >
+                    Use Output as Input
+                  </button>
+                </div>
               </div>
               <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-canvas p-2.5 font-mono text-xs text-accent">
                 {atbashOut}
@@ -1151,6 +1374,13 @@ export function OnionClassicalLab({
                       <span className="w-16 shrink-0 text-accent">{cand.rails} rails</span>
                       <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
                       <CopyButton value={cand.plaintext} label="Copy" />
+                      <button
+                        type="button"
+                        onClick={() => useAsClassicalInput(cand.plaintext)}
+                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                      >
+                        Use as Input
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1175,6 +1405,13 @@ export function OnionClassicalLab({
                       </span>
                       <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
                       <CopyButton value={cand.plaintext} label="Copy" />
+                      <button
+                        type="button"
+                        onClick={() => useAsClassicalInput(cand.plaintext)}
+                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                      >
+                        Use as Input
+                      </button>
                     </div>
                   ))}
                 </div>

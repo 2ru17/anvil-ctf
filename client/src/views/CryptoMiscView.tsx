@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Layers, QrCode, Radar, Shield, Table2 } from 'lucide-react';
+import { Hash, KeyRound, Layers, QrCode, Radar, Shield, Table2 } from 'lucide-react';
+import { AsciiBaseDrawer } from '../components/crypto/AsciiBaseDrawer';
 import { CsvGeoCruncherLab } from '../components/crypto/CsvGeoCruncherLab';
+import { HashCrackerLab } from '../components/crypto/HashCrackerLab';
 import { OnionClassicalLab } from '../components/crypto/OnionClassicalLab';
 import { QrReassemblerLab } from '../components/crypto/QrReassemblerLab';
 import { RsaLab } from '../components/crypto/RsaLab';
@@ -27,10 +29,11 @@ interface CryptoMiscViewProps {
   ) => void;
 }
 
-type CryptoSubTab = 'onion' | 'rsa' | 'signatures' | 'qr' | 'csv';
+type CryptoSubTab = 'onion' | 'hashes' | 'rsa' | 'signatures' | 'qr' | 'csv';
 
 export const SUB_TABS: { id: CryptoSubTab; label: string; icon: typeof Radar }[] = [
   { id: 'onion', label: 'Onion & Classical', icon: Layers },
+  { id: 'hashes', label: 'Hash Identifier & Cracker', icon: Hash },
   { id: 'rsa', label: 'RSA Lab', icon: KeyRound },
   { id: 'signatures', label: 'Signature Radar', icon: Radar },
   { id: 'qr', label: 'QR Reassembler', icon: QrCode },
@@ -45,6 +48,7 @@ export function CryptoMiscView({
   onSendTo,
 }: CryptoMiscViewProps) {
   const [subTab, setSubTab] = useState<CryptoSubTab>('onion');
+  const [asciiOpen, setAsciiOpen] = useState(false);
 
   useEffect(() => {
     if (incomingPayload?.targetTab !== 'crypto') return;
@@ -53,6 +57,7 @@ export function CryptoMiscView({
       return;
     }
     if (
+      incomingPayload.subTab === 'hashes' ||
       incomingPayload.subTab === 'rsa' ||
       incomingPayload.subTab === 'signatures' ||
       incomingPayload.subTab === 'qr' ||
@@ -96,12 +101,22 @@ export function CryptoMiscView({
         </span>
       </div>
 
+      <AsciiBaseDrawer open={asciiOpen} onToggle={() => setAsciiOpen((o) => !o)} />
+
       {subTab === 'onion' && (
         <OnionClassicalLab
           activeJob={activeJob}
           incomingPayload={incomingPayload}
           onOpenTriageJob={onOpenTriageJob}
           onSendTo={onSendTo}
+        />
+      )}
+
+      {subTab === 'hashes' && (
+        <HashCrackerLab
+          activeJob={activeJob}
+          health={health}
+          incomingPayload={incomingPayload}
         />
       )}
 

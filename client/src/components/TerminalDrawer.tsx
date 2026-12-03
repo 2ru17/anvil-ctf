@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import { FolderSync, RefreshCw, TerminalSquare, Trash2, X } from 'lucide-react';
-import { execFallbackTerminalCommand, getSessionToken, runKnowledgeRecipe } from '../lib/apiClient';
+import {
+  bootstrapSession,
+  execFallbackTerminalCommand,
+  getSessionToken,
+  runKnowledgeRecipe,
+} from '../lib/apiClient';
 
 export interface KnowledgeRunRequest {
   jobId: string;
@@ -19,6 +24,8 @@ interface TerminalDrawerProps {
   knowledgeRun: KnowledgeRunRequest | null;
   onKnowledgeRunFinished: () => void;
   onModeChange: (mode: 'pty' | 'fallback' | 'connecting' | 'disconnected') => void;
+  reconnectRequest?: number;
+  onDiagnosticChange?: (msg: string) => void;
 }
 
 interface WsReadyPayload {
@@ -40,6 +47,8 @@ export function TerminalDrawer({
   knowledgeRun,
   onKnowledgeRunFinished,
   onModeChange,
+  reconnectRequest = 0,
+  onDiagnosticChange,
 }: TerminalDrawerProps) {
   const [activated, setActivated] = useState(false);
   const [heightPx, setHeightPx] = useState(280);
@@ -75,12 +84,21 @@ export function TerminalDrawer({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!reconnectRequest) return;
+    setActivated(true);
+    setReconnectTick((n) => n + 1);
+  }, [reconnectRequest]);
+
   const updateMode = useCallback(
-    (nextMode: 'pty' | 'fallback' | 'connecting' | 'disconnected') => {
+    (nextMode: 'pty' | 'fallback' | 'connecting' | 'disconnected', diagnostic?: string) => {
       setMode(nextMode);
       onModeChange(nextMode);
+      if (diagnostic !== undefined) {
+        onDiagnosticChange?.(diagnostic);
+      }
     },
-    [onModeChange],
+    [onModeChange, onDiagnosticChange],
   );
 
   const writeFallbackPrompt = useCallback((term: Terminal, cwdLabel: string) => {
@@ -278,10 +296,25 @@ export function TerminalDrawer({
     if (!activated) return;
     let cancelled = false;
     let socket: WebSocket | null = null;
+    let stallTimer: number | null = window.setTimeout(() => {
+      if (!cancelled && modeRef.current === 'connecting') {
+        onDiagnosticChange?.('WebSocket handshake stalled (>5s). Click to reconnect.');
+      }
+    }, 5000);
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        window.clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
 
     async function connect() {
-      updateMode('connecting');
-      const token = await getSessionToken();
+      updateMode('connecting', 'Establishing terminal WebSocket session...');
+      const token =
+        reconnectTick > 0
+          ? (await bootstrapSession(true)).sessionToken
+          : await getSessionToken();
       if (cancelled) return;
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -306,8 +339,16 @@ export function TerminalDrawer({
         }
 
         if (msg.type === 'ready') {
+          clearStallTimer();
           const readyMode = msg.mode === 'pty' ? 'pty' : 'fallback';
-          updateMode(readyMode);
+          updateMode(
+            readyMode,
+            readyMode === 'pty'
+              ? 'node-pty interactive shell active.'
+              : msg.reason
+                ? `Safe-exec fallback active: ${msg.reason}`
+                : 'Safe-exec fallback active.',
+          );
           if (msg.cwd) {
             setCurrentCwd(msg.cwd);
           }
@@ -345,28 +386,37 @@ export function TerminalDrawer({
         }
 
         if (msg.type === 'exit') {
+          clearStallTimer();
           term.writeln(`\r\n\x1b[33m[shell exited (${msg.exitCode ?? 0}) - click Reconnect]\x1b[0m`);
-          updateMode('disconnected');
+          updateMode('disconnected', `Shell exited (${msg.exitCode ?? 0}). Click to reconnect.`);
         }
       };
 
       socket.onclose = () => {
+        clearStallTimer();
         if (!cancelled && wsRef.current === socket) {
-          updateMode('disconnected');
+          updateMode('disconnected', 'Terminal WebSocket disconnected. Click to reconnect.');
         }
       };
 
       socket.onerror = () => {
+        clearStallTimer();
         if (!cancelled) {
-          updateMode('disconnected');
+          updateMode('disconnected', 'Terminal WebSocket connection error. Click to reconnect.');
         }
       };
     }
 
-    void connect().catch(() => { if (!cancelled) updateMode('disconnected'); });
+    void connect().catch(() => {
+      clearStallTimer();
+      if (!cancelled) {
+        updateMode('disconnected', 'Failed to establish terminal session. Click to reconnect.');
+      }
+    });
 
     return () => {
       cancelled = true;
+      clearStallTimer();
       if (socket) {
         socket.close();
       }
@@ -374,7 +424,7 @@ export function TerminalDrawer({
         wsRef.current = null;
       }
     };
-  }, [activated, reconnectTick, updateMode, writeFallbackPrompt]);
+  }, [activated, reconnectTick, updateMode, onDiagnosticChange, writeFallbackPrompt]);
 
   useEffect(() => {
     if (!open) return;

@@ -1,7 +1,8 @@
-import fs from 'node:fs/promises';
+import { constants, type Stats } from 'node:fs';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config.js';
-import { BadRequestError, ForbiddenError } from '../errors.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../errors.js';
 
 const JOB_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
@@ -133,4 +134,59 @@ export async function terminalWorkspace(jobId: unknown): Promise<string> {
   const directory = await fs.lstat(candidate).catch(() => undefined);
   if (!directory?.isDirectory()) throw new BadRequestError('Job directory is unavailable');
   return candidate;
+}
+
+export async function openVerifiedJobFile(
+  jobId: string,
+  relativePath: string,
+): Promise<{
+  file: FileHandle;
+  stat: Stats;
+  jobRoot: string;
+  targetPath: string;
+  normalizedRelative: string;
+}> {
+  const { jobRoot, targetPath, normalizedRelative } = await resolveContainedJobPath(jobId, relativePath, {
+    requireExisting: true,
+  });
+
+  if (
+    !normalizedRelative.startsWith('input/') &&
+    !normalizedRelative.startsWith('extracted/')
+  ) {
+    throw new ForbiddenError('File reads are restricted to input/ and extracted/ directories');
+  }
+
+  const file = await fs.open(targetPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const openedPath = await fs.realpath(`/proc/self/fd/${file.fd}`);
+    const stat = await file.stat();
+    if (openedPath !== targetPath || stat.nlink !== 1) {
+      throw new ForbiddenError('Artifact path changed before read');
+    }
+    if (!stat.isFile()) {
+      throw new NotFoundError('Artifact file', normalizedRelative);
+    }
+    return { file, stat, jobRoot, targetPath, normalizedRelative };
+  } catch (err) {
+    await file.close().catch(() => undefined);
+    throw err;
+  }
+}
+
+export async function resolveVerifiedInputOrExtracted(
+  jobId: string,
+  relativePath: string,
+): Promise<{
+  jobRoot: string;
+  targetPath: string;
+  normalizedRelative: string;
+  stat: Stats;
+}> {
+  const { file, stat, jobRoot, targetPath, normalizedRelative } = await openVerifiedJobFile(
+    jobId,
+    relativePath,
+  );
+  await file.close();
+  return { jobRoot, targetPath, normalizedRelative, stat };
 }

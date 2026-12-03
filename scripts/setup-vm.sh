@@ -105,7 +105,17 @@ install_apt_packages() {
     ruby-dev \
     jq \
     curl \
-    python3
+    python3 \
+    sleuthkit \
+    poppler-utils \
+    qpdf \
+    pngcheck \
+    john \
+    bzip2 \
+    xz-utils
+
+  echo "[anvil-ctf] Installing optional upx-ucl..."
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y upx-ucl || true
 
   echo "[anvil-ctf] Installing binwalk3 (with fallback to binwalk)..."
   if apt-cache show binwalk3 >/dev/null 2>&1; then
@@ -151,7 +161,17 @@ install_dnf_packages() {
     curl \
     python3 \
     ruby \
-    ruby-devel
+    ruby-devel \
+    sleuthkit \
+    poppler-utils \
+    qpdf \
+    pngcheck \
+    john \
+    bzip2 \
+    xz
+
+  echo "[anvil-ctf] Installing optional upx..."
+  sudo dnf install -y upx || true
 
   echo "[anvil-ctf] Installing optional python3-pycryptodomex (RSA solver has stdlib fallback)..."
   sudo dnf install -y python3-pycryptodomex || sudo dnf install -y python3-cryptodome || true
@@ -171,7 +191,7 @@ install_vm_packages() {
     install_dnf_packages
   else
     echo "[anvil-ctf] Neither apt-get nor dnf found. Install required CLI tools manually:"
-    echo "  file exiftool strings xxd binwalk3/binwalk steghide tshark 7z unrar zbarimg sox sqlite3 zsteg bwrap jq curl python3"
+    echo "  file exiftool strings xxd binwalk3/binwalk steghide tshark 7z unrar zbarimg sox sqlite3 zsteg bwrap jq curl python3 fls icat pdfinfo pdftotext qpdf pdfdetach readelf nm objdump upx pngcheck john bzip2 xz"
   fi
 }
 

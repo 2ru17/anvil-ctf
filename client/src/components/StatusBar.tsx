@@ -6,7 +6,9 @@ interface StatusBarProps {
   activeJob: TriageJob | null;
   terminalOpen: boolean;
   terminalMode: 'pty' | 'fallback' | 'connecting' | 'disconnected';
+  terminalDiagnostic?: string;
   onToggleTerminal: () => void;
+  onReconnectTerminal?: () => void;
 }
 
 export function StatusBar({
@@ -14,9 +16,27 @@ export function StatusBar({
   activeJob,
   terminalOpen,
   terminalMode,
+  terminalDiagnostic,
   onToggleTerminal,
+  onReconnectTerminal,
 }: StatusBarProps) {
   const workspacePath = activeJob ? activeJob.workspacePath : health?.workspaceRoot ?? '/tmp/anvil-triage';
+  const statusDotClass =
+    terminalMode === 'pty' || terminalMode === 'fallback'
+      ? 'bg-accent'
+      : terminalMode === 'connecting'
+        ? 'bg-amber-400'
+        : 'bg-red-400';
+  const diagnosticText =
+    terminalDiagnostic ||
+    (terminalMode === 'pty'
+      ? 'node-pty interactive shell active.'
+      : terminalMode === 'fallback'
+        ? 'Safe-exec fallback terminal active.'
+        : terminalMode === 'connecting'
+          ? 'Terminal connecting or dormant. Click to reconnect.'
+          : 'Terminal disconnected. Click to reconnect.');
+  const tooltipText = `${diagnosticText} Click to reconnect.`;
 
   return (
     <footer className="flex h-7 shrink-0 items-center justify-between border-t border-border bg-surface px-3 text-[11px] text-muted">
@@ -32,9 +52,28 @@ export function StatusBar({
       </div>
 
       <div className="flex items-center gap-3">
-        <span className="hidden font-mono sm:inline">
-          PTY: {terminalMode === 'pty' ? 'node-pty' : terminalMode}
-        </span>
+        <div className="group relative hidden sm:block">
+          <button
+            type="button"
+            onClick={onReconnectTerminal}
+            title={tooltipText}
+            aria-label={`PTY status: ${terminalMode}. ${tooltipText}`}
+            className="tactical-transition flex items-center gap-1.5 rounded border border-transparent px-1.5 py-0.5 font-mono text-[11px] hover:border-border hover:bg-subtle hover:text-ink"
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
+            <span>PTY: {terminalMode === 'pty' ? 'node-pty' : terminalMode}</span>
+          </button>
+          <div
+            role="tooltip"
+            className="pointer-events-none invisible absolute bottom-full right-0 z-50 mb-1.5 w-64 rounded border border-border bg-surface p-2 text-[11px] leading-snug text-ink shadow-lg opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+          >
+            <div className="font-mono text-accent">
+              PTY: {terminalMode === 'pty' ? 'node-pty' : terminalMode}
+            </div>
+            <div className="mt-0.5 text-muted">{diagnosticText}</div>
+            <div className="mt-1 font-mono text-[10px] text-ink/80">Click to reconnect</div>
+          </div>
+        </div>
         <button
           type="button"
           onClick={onToggleTerminal}

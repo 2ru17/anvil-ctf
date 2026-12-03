@@ -184,6 +184,121 @@ const TOOL_SPECS: ToolSpec[] = [
     probeArgs: ['--version'],
     parseVersion: firstNonEmptyLine,
   },
+  {
+    name: 'fls',
+    binary: 'fls',
+    category: 'forensics',
+    purpose: 'Sleuth Kit filesystem directory and deleted inode listing',
+    probeArgs: ['-V'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'icat',
+    binary: 'icat',
+    category: 'forensics',
+    purpose: 'Sleuth Kit raw inode file extractor',
+    probeArgs: ['-V'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'pdfinfo',
+    binary: 'pdfinfo',
+    category: 'forensics',
+    purpose: 'PDF metadata and page structure summary',
+    probeArgs: ['-v'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'pdftotext',
+    binary: 'pdftotext',
+    category: 'forensics',
+    purpose: 'PDF text stream extraction',
+    probeArgs: ['-v'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'qpdf',
+    binary: 'qpdf',
+    category: 'forensics',
+    purpose: 'PDF object stream decompression and inspection',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'pdfdetach',
+    binary: 'pdfdetach',
+    category: 'forensics',
+    purpose: 'PDF embedded attachment listing and extraction',
+    probeArgs: ['-v'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'readelf',
+    binary: 'readelf',
+    category: 'forensics',
+    purpose: 'ELF binary header, section, and dynamic symbol inspection',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'nm',
+    binary: 'nm',
+    category: 'forensics',
+    purpose: 'Object and binary symbol table listing',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'objdump',
+    binary: 'objdump',
+    category: 'forensics',
+    purpose: 'ELF and PE binary header, section, and import table dump',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'upx',
+    binary: 'upx',
+    category: 'forensics',
+    purpose: 'UPX packer detection and safe unpacking',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'pngcheck',
+    binary: 'pngcheck',
+    category: 'forensics',
+    purpose: 'PNG chunk structure and CRC integrity validation',
+    probeArgs: ['-V'],
+    fallbackArgs: ['-h'],
+    parseVersion: firstNonEmptyLine,
+  },
+  {
+    name: 'john',
+    binary: 'john',
+    category: 'utility',
+    purpose: 'Offline password and hash wordlist cracker',
+    probeArgs: ['--list=build-info'],
+    fallbackArgs: [],
+    parseVersion: (out) => {
+      for (const rawLine of out.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.includes('mkdir:') || line.includes('/home/') || line.includes('/Users/')) {
+          continue;
+        }
+        return line.slice(0, 96);
+      }
+      return 'john (available)';
+    },
+  },
+  {
+    name: 'hashcat',
+    binary: 'hashcat',
+    category: 'utility',
+    purpose: 'Offline hash cracker',
+    probeArgs: ['--version'],
+    parseVersion: firstNonEmptyLine,
+  },
 ];
 
 let cachedTools: ToolStatus[] = [];

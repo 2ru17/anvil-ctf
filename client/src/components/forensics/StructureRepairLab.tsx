@@ -86,6 +86,11 @@ export function StructureRepairLab({
   const [carvingTail, setCarvingTail] = useState(false);
   const [sendingRepaired, setSendingRepaired] = useState(false);
 
+  const pngCheckFromJob =
+    activeJob && sourceMeta?.jobRef?.jobId === activeJob.jobId
+      ? activeJob.checks.find((c) => c.id === 'pngcheck') ?? null
+      : null;
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastAutoKeyRef = useRef<string | null>(null);
   const bruteAbortRef = useRef<AbortController | null>(null);
@@ -711,6 +716,22 @@ export function StructureRepairLab({
 
             {/* PNG Chunks Table */}
             {structure.format === 'png' && (
+              <div className="space-y-3">
+                {pngCheckFromJob && (
+                  <div className="rounded border border-border bg-canvas p-3 space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono font-semibold text-ink">
+                        pngcheck Validation ({pngCheckFromJob.summary ?? pngCheckFromJob.status})
+                      </span>
+                      <span className="rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                        {pngCheckFromJob.status}
+                      </span>
+                    </div>
+                    <pre className="max-h-28 overflow-auto font-mono text-[11px] text-muted">
+                      {pngCheckFromJob.output || pngCheckFromJob.errorOutput || '(no output)'}
+                    </pre>
+                  </div>
+                )}
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-mono font-semibold uppercase tracking-wider text-muted">
@@ -766,11 +787,65 @@ export function StructureRepairLab({
                     </tbody>
                   </table>
                 </div>
+                </div>
               </div>
             )}
 
-            {/* JPEG Markers & Preview */}
+            {/* JPEG Markers, DQT & Preview */}
             {structure.format === 'jpeg' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-1.5 rounded border border-border bg-canvas px-3 py-2 font-mono text-[11px]">
+                  <span className="text-muted">Markers:</span>
+                  {structure.markerSummary.map((ms) => (
+                    <span
+                      key={ms.name}
+                      className="rounded border border-border bg-surface px-1.5 py-0.5 text-ink"
+                    >
+                      {ms.name}: <span className="text-accent">{ms.count}</span>
+                    </span>
+                  ))}
+                </div>
+
+                {structure.dqtTables.length > 0 && (
+                  <div className="space-y-2 rounded border border-border bg-canvas p-3">
+                    <div className="text-xs font-semibold text-ink">
+                      JPEG Quantization Tables (DQT: {structure.dqtTables.length})
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      {structure.dqtTables.map((dqt) => (
+                        <div
+                          key={`${dqt.id}-${dqt.precisionBits}`}
+                          className={`space-y-1.5 rounded border p-2.5 font-mono text-[11px] ${
+                            dqt.isUnusedCandidate
+                              ? 'border-amber-500/50 bg-amber-500/10'
+                              : 'border-border bg-surface'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-accent">
+                              Table ID {dqt.id} ({dqt.precisionBits}-bit, avg {dqt.avgValue})
+                            </span>
+                            {dqt.isUnusedCandidate && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">
+                                Unused DQT ID (stego check)
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-muted">
+                            LSB-8 hex: <span className="text-ink">{dqt.lsbHex}</span> | ASCII:{' '}
+                            <span className="text-accent">{dqt.lsbAscii}</span>
+                          </div>
+                          <div className="grid grid-cols-8 gap-1 rounded bg-canvas p-1.5 text-center text-[10px] tabular-nums text-ink">
+                            {dqt.values.map((v, idx) => (
+                              <span key={idx}>{v}</span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <div className="max-h-72 overflow-auto rounded border border-border bg-canvas">
                   <table className="w-full text-left font-mono text-xs">
@@ -831,6 +906,7 @@ export function StructureRepairLab({
                     )}
                   </div>
                 </div>
+              </div>
               </div>
             )}
           </div>

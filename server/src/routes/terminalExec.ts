@@ -12,6 +12,8 @@ const FILE_COMMANDS = new Map<string, readonly string[]>([
   ['binwalk', ['--']], ['binwalk3', ['--']], ['zsteg', ['--']], ['steghide', ['info', '-p', '']],
   ['tshark', ['-n', '-c', '100', '-r']], ['7z', ['l', '-p', '--']], ['unrar', ['l', '-p-', '--']],
   ['zbarimg', ['--quiet', '--']], ['sox', ['--i']], ['jq', ['.']],
+  ['fls', ['-r', '-p', '--']], ['pdfinfo', ['--']], ['readelf', ['-h', '-S', '--']],
+  ['nm', ['-D', '--']], ['pngcheck', ['-v']],
 ]);
 
 const SHELL_META_RE = /[;|&$`><\r\n]/;

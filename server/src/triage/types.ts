@@ -1,6 +1,21 @@
 import type { ExecStatus } from '../exec/safeExec.js';
 
-export type CheckCategory = 'core' | 'image' | 'audio' | 'pcap' | 'archive' | 'text' | 'sqlite';
+export type CheckCategory =
+  | 'core'
+  | 'image'
+  | 'audio'
+  | 'pcap'
+  | 'archive'
+  | 'text'
+  | 'sqlite'
+  | 'disk'
+  | 'document'
+  | 'binary';
+
+export interface DetectedHashHit {
+  hash: string;
+  candidates: string[];
+}
 
 export interface TriageCheckResult {
   id: string;
@@ -30,6 +45,7 @@ export interface ExtractedIndicators {
   jwts: string[];
   base64Blobs: string[];
   base64Signatures: Base64SignatureHit[];
+  hashes: DetectedHashHit[];
 }
 
 export interface TriageArtifact {

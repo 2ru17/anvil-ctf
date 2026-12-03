@@ -5,6 +5,7 @@ import type {
   Base64SignatureHit,
   ByteEntropyProfile,
   CheckCategory,
+  DetectedHashHit,
   EntropyWindow,
   ExtractedIndicators,
   MagicMismatch,
@@ -49,6 +50,7 @@ export function identifyMagicSignature(head: Buffer): string {
   if (hex.startsWith('4f676753')) return 'OGG audio';
   if (hex.startsWith('664c6143')) return 'FLAC audio';
   if (hex.startsWith('494433') || hex.startsWith('fffb')) return 'MP3 audio';
+  if (hex.startsWith('2e736e64')) return 'AU audio';
   if (hex.startsWith('255044462d')) return 'PDF document';
   if (hex.startsWith('504b0304') || hex.startsWith('504b0506') || hex.startsWith('504b0708')) return 'ZIP archive';
   if (hex.startsWith('526172211a07')) return 'RAR archive';
@@ -56,12 +58,47 @@ export function identifyMagicSignature(head: Buffer): string {
   if (hex.startsWith('1f8b08')) return 'GZIP stream';
   if (hex.startsWith('425a68')) return 'BZIP2 stream';
   if (hex.startsWith('fd377a585a00')) return 'XZ stream';
+  if (hex.startsWith('28b52ffd')) return 'Zstandard stream';
+  if (hex.startsWith('68737173') || hex.startsWith('73717368')) return 'SquashFS filesystem';
   if (hex.startsWith('7f454c46')) return 'ELF binary';
   if (hex.startsWith('4d5a')) return 'PE/DOS executable (MZ)';
   if (hex.startsWith('53514c69746520666f726d6174203300')) return 'SQLite 3 database';
   if (hex.startsWith('d4c3b2a1') || hex.startsWith('a1b2c3d4')) return 'PCAP capture (microsecond)';
   if (hex.startsWith('4d3cb2a1') || hex.startsWith('a1b23c4d')) return 'PCAP capture (nanosecond)';
   if (hex.startsWith('0a0d0d0a')) return 'PCAPNG capture';
+
+  if (head.length >= 4 && head[2] === 0x0d && head[3] === 0x0a) {
+    const magicNum = (head[0] ?? 0) | ((head[1] ?? 0) << 8);
+    if (magicNum >= 3350 && magicNum <= 3700) {
+      return 'Python bytecode (.pyc)';
+    }
+  }
+
+  if (head.length >= 1082 && head[1080] === 0x53 && head[1081] === 0xef) {
+    return 'ext2/3/4 filesystem';
+  }
+
+  if (head.length >= 520 && head.subarray(512, 520).toString('ascii') === 'EFI PART') {
+    return 'GPT disk image';
+  }
+
+  if (head.length >= 512 && head[510] === 0x55 && head[511] === 0xaa) {
+    const oem = head.subarray(3, 11).toString('ascii');
+    if (
+      oem.includes('MSDOS') ||
+      oem.includes('mkfs') ||
+      oem.includes('NTFS') ||
+      head.subarray(54, 59).toString('ascii') === 'FAT16' ||
+      head.subarray(54, 59).toString('ascii') === 'FAT12' ||
+      head.subarray(82, 87).toString('ascii') === 'FAT32'
+    ) {
+      return 'MBR / FAT disk image';
+    }
+  }
+
+  if (head.length >= 32774 && head.subarray(32769, 32774).toString('ascii') === 'CD001') {
+    return 'ISO 9660 disc image';
+  }
 
   if (head.length >= 263 && head.subarray(257, 262).toString('ascii') === 'ustar') {
     return 'POSIX TAR archive';
@@ -98,7 +135,7 @@ export async function computeFileMetrics(filePath: string): Promise<RawFileMetri
       if (bytesRead === 0) break;
       const slice = buffer.subarray(0, bytesRead);
       if (firstBytes === null) {
-        firstBytes = Buffer.from(slice.subarray(0, 512));
+        firstBytes = Buffer.from(slice.subarray(0, 4096));
       }
       sha256.update(slice);
       md5.update(slice);
@@ -310,6 +347,63 @@ export function scanBase64Signatures(text: string): Base64SignatureHit[] {
   return hits;
 }
 
+function hasEnoughHexVariety(hex: string): boolean {
+  const distinct = new Set<string>();
+  const lower = hex.toLowerCase();
+  for (let i = 0; i < lower.length; i += 1) {
+    distinct.add(lower[i] ?? '');
+    if (distinct.size >= 5) return true;
+  }
+  return false;
+}
+
+export function detectHashesInText(text: string): DetectedHashHit[] {
+  const hits: DetectedHashHit[] = [];
+  const seen = new Set<string>();
+
+  const pushHit = (hash: string, candidates: string[]) => {
+    const clean = hash.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    hits.push({ hash: clean, candidates });
+  };
+
+  const structuredSpecs: { re: RegExp; candidates: string[] }[] = [
+    { re: /\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/g, candidates: ['bcrypt'] },
+    { re: /\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]+\$[./A-Za-z0-9]{20,}/g, candidates: ['yescrypt ($y$)'] },
+    { re: /\$6\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,32}\$[./A-Za-z0-9]{86}/g, candidates: ['SHA-512-crypt ($6$)'] },
+    { re: /\$5\$(?:rounds=\d+\$)?[./A-Za-z0-9]{1,32}\$[./A-Za-z0-9]{43}/g, candidates: ['SHA-256-crypt ($5$)'] },
+    { re: /\$1\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{22}/g, candidates: ['MD5-crypt ($1$)'] },
+    { re: /\baad3b435b51404eeaad3b435b51404ee:[0-9a-fA-F]{32}\b/gi, candidates: ['NTLM (LM:NT)'] },
+  ];
+
+  for (const spec of structuredSpecs) {
+    for (const match of text.matchAll(spec.re)) {
+      pushHit(match[0], spec.candidates);
+      if (hits.length >= 40) return hits;
+    }
+  }
+
+  const hexSpecs: { re: RegExp; candidates: string[] }[] = [
+    { re: /(?<![0-9a-fA-F])[0-9a-fA-F]{128}(?![0-9a-fA-F])/g, candidates: ['SHA-512'] },
+    { re: /(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])/g, candidates: ['SHA-256'] },
+    { re: /(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])/g, candidates: ['SHA-1'] },
+    { re: /(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])/g, candidates: ['MD5', 'NTLM'] },
+  ];
+
+  for (const spec of hexSpecs) {
+    for (const match of text.matchAll(spec.re)) {
+      const token = match[0];
+      if (!hasEnoughHexVariety(token)) continue;
+      if (/^(deadbeef|cafebabe|01234567)+$/i.test(token)) continue;
+      pushHit(token, spec.candidates);
+      if (hits.length >= 40) return hits;
+    }
+  }
+
+  return hits;
+}
+
 export function extractIndicators(text: string): ExtractedIndicators {
   const flagRe = /\b[A-Za-z][A-Za-z0-9_-]{1,20}\{[^\r\n{}\s]{2,128}\}/g;
   const urlRe = /https?:\/\/[^\s"'<>`\\]+/gi;
@@ -335,6 +429,7 @@ export function extractIndicators(text: string): ExtractedIndicators {
     40,
   );
   const base64Signatures = scanBase64Signatures(text);
+  const hashes = detectHashesInText(text);
 
   return {
     flags,
@@ -344,6 +439,7 @@ export function extractIndicators(text: string): ExtractedIndicators {
     jwts,
     base64Blobs,
     base64Signatures,
+    hashes,
   };
 }
 
@@ -498,10 +594,12 @@ export function detectDomainTags(
   detectedMime: string,
   magicSignature: string,
   sanitizedName: string,
+  fileDescription = '',
 ): CheckCategory[] {
   const tags = new Set<CheckCategory>();
   const mime = detectedMime.toLowerCase();
   const sig = magicSignature.toLowerCase();
+  const desc = fileDescription.toLowerCase();
   const ext = path.extname(sanitizedName).toLowerCase();
 
   if (
@@ -522,7 +620,8 @@ export function detectDomainTags(
     sig.includes('mp3') ||
     sig.includes('ogg') ||
     sig.includes('flac') ||
-    ['.wav', '.mp3', '.ogg', '.flac'].includes(ext)
+    sig.includes('au audio') ||
+    ['.wav', '.mp3', '.ogg', '.flac', '.au'].includes(ext)
   ) {
     tags.add('audio');
   }
@@ -554,13 +653,66 @@ export function detectDomainTags(
   }
 
   if (
+    ['.dd', '.img', '.iso', '.ext2', '.ext3', '.ext4', '.fat', '.ntfs', '.bkp', '.bkp2', '.squashfs', '.zst'].includes(ext) ||
+    sig.includes('filesystem') ||
+    sig.includes('disk image') ||
+    sig.includes('disc image') ||
+    sig.includes('gzip stream') ||
+    sig.includes('bzip2 stream') ||
+    sig.includes('xz stream') ||
+    sig.includes('zstandard') ||
+    sig.includes('tar archive') ||
+    desc.includes('filesystem') ||
+    desc.includes('ext2') ||
+    desc.includes('ext3') ||
+    desc.includes('ext4') ||
+    desc.includes('dos/mbr') ||
+    desc.includes('iso 9660') ||
+    desc.includes('squashfs') ||
+    desc.includes('gpt')
+  ) {
+    tags.add('disk');
+  }
+
+  if (
+    mime.includes('pdf') ||
+    mime.includes('officedocument') ||
+    mime.includes('opendocument') ||
+    sig.includes('pdf document') ||
+    ['.pdf', '.docx', '.xlsx', '.pptx', '.odt'].includes(ext) ||
+    desc.includes('pdf document') ||
+    desc.includes('microsoft word') ||
+    desc.includes('microsoft excel') ||
+    desc.includes('microsoft powerpoint') ||
+    desc.includes('opendocument')
+  ) {
+    tags.add('document');
+  }
+
+  if (
+    mime.includes('executable') ||
+    mime.includes('sharedlib') ||
+    mime.includes('dosexec') ||
+    mime.includes('python-bytecode') ||
+    sig.includes('elf binary') ||
+    sig.includes('pe/dos') ||
+    sig.includes('python bytecode') ||
+    ['.elf', '.exe', '.dll', '.so', '.pyc'].includes(ext) ||
+    desc.includes('elf ') ||
+    desc.includes('pe32') ||
+    desc.includes('byte-compiled')
+  ) {
+    tags.add('binary');
+  }
+
+  if (
     mime.startsWith('text/') ||
     mime === 'application/json' ||
     mime === 'application/csv' ||
     mime === 'application/javascript' ||
     mime === 'application/xml' ||
     sig.includes('utf-8 text') ||
-    ['.txt', '.csv', '.tsv', '.json', '.jsonl', '.ndjson', '.log', '.md', '.xml', '.yaml', '.yml'].includes(ext)
+    ['.txt', '.csv', '.tsv', '.json', '.jsonl', '.ndjson', '.log', '.md', '.xml', '.yaml', '.yml', '.js', '.ps1', '.py'].includes(ext)
   ) {
     tags.add('text');
   }
@@ -706,5 +858,153 @@ export async function analyzeStructuredText(
     output: sections.join('\n'),
     summary,
     rawTextSample: text,
+  };
+}
+
+function jpegMarkerLabel(marker: number): string {
+  if (marker === 0xd8) return 'SOI';
+  if (marker === 0xd9) return 'EOI';
+  if (marker === 0xda) return 'SOS';
+  if (marker === 0xdb) return 'DQT';
+  if (marker === 0xc4) return 'DHT';
+  if (marker === 0xdd) return 'DRI';
+  if (marker === 0xfe) return 'COM';
+  if (marker >= 0xc0 && marker <= 0xc3) return `SOF${marker - 0xc0}`;
+  if (marker >= 0xe0 && marker <= 0xef) return `APP${marker - 0xe0}`;
+  if (marker >= 0xd0 && marker <= 0xd7) return `RST${marker - 0xd0}`;
+  return `0xFF${marker.toString(16).padStart(2, '0').toUpperCase()}`;
+}
+
+export async function analyzeJpegMarkersAndDqt(
+  filePath: string,
+): Promise<{ output: string; summary: string } | null> {
+  const handle = await fs.open(filePath, 'r');
+  let bytes: Buffer;
+  try {
+    const stat = await handle.stat();
+    const maxRead = Math.min(stat.size, 4 * 1024 * 1024);
+    if (maxRead < 4) return null;
+    bytes = Buffer.allocUnsafe(maxRead);
+    let readTotal = 0;
+    while (readTotal < maxRead) {
+      const { bytesRead } = await handle.read(bytes, readTotal, maxRead - readTotal, readTotal);
+      if (bytesRead === 0) break;
+      readTotal += bytesRead;
+    }
+    bytes = bytes.subarray(0, readTotal);
+  } finally {
+    await handle.close();
+  }
+
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return null;
+  }
+
+  const markerCounts = new Map<string, number>();
+  const dqtEntries: { id: number; precision: number; values: number[]; lsbAscii: string }[] = [];
+  const comments: string[] = [];
+  let pos = 2;
+  let markerCount = 1;
+  markerCounts.set('SOI', 1);
+
+  while (pos + 1 < bytes.length) {
+    if (bytes[pos] !== 0xff) {
+      pos += 1;
+      continue;
+    }
+    while (pos < bytes.length && bytes[pos] === 0xff) pos += 1;
+    if (pos >= bytes.length) break;
+    const marker = bytes[pos] ?? 0;
+    pos += 1;
+    if (marker === 0x00) continue;
+
+    const label = jpegMarkerLabel(marker);
+    markerCounts.set(label, (markerCounts.get(label) ?? 0) + 1);
+    markerCount += 1;
+
+    if (marker === 0xd9) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (pos + 2 > bytes.length) break;
+    const segLen = bytes.readUInt16BE(pos);
+    if (segLen < 2 || pos + segLen > bytes.length) break;
+
+    const payload = bytes.subarray(pos + 2, pos + segLen);
+    if (marker === 0xdb) {
+      let qPos = 0;
+      while (qPos < payload.length) {
+        const pqTq = payload[qPos] ?? 0;
+        const pq = (pqTq >> 4) & 0x0f;
+        const tq = pqTq & 0x0f;
+        const elemBytes = pq === 0 ? 1 : 2;
+        qPos += 1;
+        if (qPos + 64 * elemBytes > payload.length) break;
+        const values: number[] = [];
+        for (let k = 0; k < 64; k += 1) {
+          values.push(
+            pq === 0
+              ? (payload[qPos + k] ?? 0)
+              : payload.readUInt16BE(qPos + k * 2),
+          );
+        }
+        qPos += 64 * elemBytes;
+        const lsbBytes: number[] = [];
+        for (let b = 0; b < 8; b += 1) {
+          let ch = 0;
+          for (let bit = 0; bit < 8; bit += 1) {
+            ch = (ch << 1) | ((values[b * 8 + bit] ?? 0) & 1);
+          }
+          lsbBytes.push(ch);
+        }
+        const lsbAscii = lsbBytes
+          .map((c) => (c >= 0x20 && c <= 0x7e ? String.fromCharCode(c) : '.'))
+          .join('');
+        dqtEntries.push({
+          id: tq,
+          precision: pq === 0 ? 8 : 16,
+          values,
+          lsbAscii,
+        });
+      }
+    } else if (marker === 0xfe) {
+      const comment = payload.toString('utf8').replace(/[\0\r\n]+/g, ' ').trim();
+      if (comment) comments.push(comment.slice(0, 200));
+    }
+
+    pos += segLen;
+    if (marker === 0xda) {
+      while (pos + 1 < bytes.length) {
+        if (bytes[pos] === 0xff) {
+          const next = bytes[pos + 1] ?? 0;
+          if (next === 0x00 || next === 0xff || (next >= 0xd0 && next <= 0xd7)) {
+            pos += next === 0xff ? 1 : 2;
+            continue;
+          }
+          break;
+        }
+        pos += 1;
+      }
+    }
+  }
+
+  const lines: string[] = [
+    `Markers parsed: ${markerCount} (${Array.from(markerCounts.entries())
+      .map(([k, v]) => `${k}:${v}`)
+      .join(', ')})`,
+    `Quantization tables (DQT): ${dqtEntries.length}`,
+  ];
+  for (const dqt of dqtEntries) {
+    const unusedNote = dqt.id >= 2 ? ' [unused table ID candidate]' : '';
+    lines.push(
+      `  DQT id=${dqt.id} (${dqt.precision}-bit)${unusedNote} | first 8: ${dqt.values.slice(0, 8).join(',')} | LSB-8 ASCII: ${dqt.lsbAscii}`,
+    );
+  }
+  if (comments.length > 0) {
+    lines.push('JPEG COM comments:');
+    for (const c of comments) lines.push(`  ${c}`);
+  }
+
+  return {
+    output: lines.join('\n'),
+    summary: `${dqtEntries.length} DQT table(s), ${markerCount} marker(s)`,
   };
 }
