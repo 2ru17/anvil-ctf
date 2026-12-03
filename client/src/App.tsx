@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { GlobalDropOverlay } from './components/GlobalDropOverlay';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
 import type { KnowledgeSnippet } from './lib/knowledge';
@@ -11,6 +13,7 @@ import {
   fetchHealth,
   fetchJobDetail,
   fetchJobs,
+  uploadTriageFile,
 } from './lib/apiClient';
 import { useHandoffNotes } from './lib/useHandoffNotes';
 import type {
@@ -29,6 +32,29 @@ import { OsintNotesView } from './views/OsintNotesView';
 import { TriageView } from './views/TriageView';
 import { WebLabView } from './views/WebLabView';
 
+const WORKBENCH_ORDER: WorkbenchTabId[] = [
+  'triage',
+  'forensics',
+  'crypto',
+  'web',
+  'osint',
+  'cyberchef',
+];
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as {
+    tagName?: string;
+    isContentEditable?: boolean;
+    closest?: (selector: string) => Element | null;
+  };
+  const tag = el.tagName?.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable) return true;
+  if (typeof el.closest === 'function' && el.closest('.xterm')) return true;
+  return false;
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<WorkbenchTabId>('triage');
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -36,7 +62,10 @@ export function App() {
   const [jobs, setJobs] = useState<TriageJobSummary[]>([]);
   const [activeJob, setActiveJob] = useState<TriageJob | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [globalUploading, setGlobalUploading] = useState(false);
+  const [globalDropError, setGlobalDropError] = useState<string | null>(null);
   const [noteSelection, setNoteSelection] = useState<{ id: string; commandIndex?: number } | null>(null);
   const handoff = useHandoffNotes(activeJob);
   const [knowledgeRun, setKnowledgeRun] = useState<KnowledgeRunRequest | null>(null);
@@ -50,6 +79,10 @@ export function App() {
   const [terminalReconnectSeq, setTerminalReconnectSeq] = useState(0);
   const [terminalChdirRequest, setTerminalChdirRequest] = useState<{
     jobId: string;
+    seq: number;
+  } | null>(null);
+  const [terminalCommandRequest, setTerminalCommandRequest] = useState<{
+    command: string;
     seq: number;
   } | null>(null);
   const [sendToPayload, setSendToPayload] = useState<SendToPayload | null>(null);
@@ -95,15 +128,44 @@ export function App() {
     })();
   }, [refreshHealth, refreshJobsList]);
 
-  const handleGlobalShortcut = useCallback((event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
-      setSearchOpen(value => !value);
-    } else if (event.ctrlKey && (event.key === '`' || event.code === 'Backquote')) {
-      event.preventDefault();
-      setTerminalOpen(value => !value);
-    }
-  }, []);
+  const handleGlobalShortcut = useCallback(
+    (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setShortcutsOpen(false);
+        setSearchOpen((value) => !value);
+        return;
+      }
+      if (event.ctrlKey && (event.key === '`' || event.code === 'Backquote')) {
+        event.preventDefault();
+        setTerminalOpen((value) => !value);
+        return;
+      }
+      if (event.key === 'Escape') {
+        setShortcutsOpen(false);
+        setSearchOpen(false);
+        setScratchpadOpen(false);
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) {
+        return;
+      }
+      if (event.key === '?') {
+        event.preventDefault();
+        setSearchOpen(false);
+        setShortcutsOpen((value) => !value);
+        return;
+      }
+      if (!searchOpen && !shortcutsOpen && event.key >= '1' && event.key <= '6') {
+        const nextTab = WORKBENCH_ORDER[Number.parseInt(event.key, 10) - 1];
+        if (nextTab) {
+          event.preventDefault();
+          setActiveTab(nextTab);
+        }
+      }
+    },
+    [searchOpen, shortcutsOpen],
+  );
 
   useEffect(() => {
     window.addEventListener('keydown', handleGlobalShortcut);
@@ -173,6 +235,11 @@ export function App() {
     setTerminalChdirRequest({ jobId, seq: Date.now() });
   }, []);
 
+  const handleRunCommandInTerminal = useCallback((command: string) => {
+    setTerminalOpen(true);
+    setTerminalCommandRequest({ command, seq: Date.now() });
+  }, []);
+
   const handleOpenTriageJob = useCallback(
     (job: TriageJob) => {
       handleJobLoaded(job);
@@ -180,6 +247,28 @@ export function App() {
     },
     [handleJobLoaded],
   );
+
+  const handleGlobalFileDrop = useCallback(
+    (file: File) => {
+      setGlobalDropError(null);
+      setGlobalUploading(true);
+      void uploadTriageFile(file)
+        .then((job) => {
+          handleOpenTriageJob(job);
+        })
+        .catch((err) => {
+          setGlobalDropError(err instanceof Error ? err.message : 'File upload failed');
+        })
+        .finally(() => {
+          setGlobalUploading(false);
+        });
+    },
+    [handleOpenTriageJob],
+  );
+
+  const handleJumpToTriage = useCallback(() => {
+    setActiveTab('triage');
+  }, []);
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink">
@@ -190,7 +279,14 @@ export function App() {
         activeJob={activeJob}
         jobs={jobs}
         onSelectJob={(jobId) => void selectJob(jobId)}
-        onOpenSearch={() => setSearchOpen(true)}
+        onOpenSearch={() => {
+          setShortcutsOpen(false);
+          setSearchOpen(true);
+        }}
+        onOpenShortcuts={() => {
+          setSearchOpen(false);
+          setShortcutsOpen(true);
+        }}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
         scratchpadOpen={scratchpadOpen}
@@ -226,6 +322,7 @@ export function App() {
                 onSelectJob={(jobId) => void selectJob(jobId)}
                 onSendTo={handleSendTo}
                 onOpenInTerminal={handleOpenInTerminal}
+                onRunCommandInTerminal={handleRunCommandInTerminal}
                 handoffNotes={handoff.notes}
                 syncEnabled={handoff.syncEnabled}
                 syncState={handoff.syncState}
@@ -243,6 +340,7 @@ export function App() {
                 onJobLoaded={handleJobLoaded}
                 onOpenTriageJob={handleOpenTriageJob}
                 onSendTo={handleSendTo}
+                onJumpToTriage={handleJumpToTriage}
               />
             )}
             {activeTab === 'crypto' && (
@@ -252,6 +350,7 @@ export function App() {
                 incomingPayload={sendToPayload}
                 onOpenTriageJob={handleOpenTriageJob}
                 onSendTo={handleSendTo}
+                onJumpToTriage={handleJumpToTriage}
               />
             )}
             {activeTab === 'web' && (
@@ -260,6 +359,8 @@ export function App() {
                 jobs={jobs}
                 incomingPayload={sendToPayload}
                 onSendTo={handleSendTo}
+                onOpenTriageJob={handleOpenTriageJob}
+                onRunCommandInTerminal={handleRunCommandInTerminal}
               />
             )}
             {activeTab === 'osint' && (
@@ -273,6 +374,7 @@ export function App() {
             {activeTab === 'cyberchef' && (
               <CyberChefView
                 searchOpen={searchOpen}
+                shortcutsOpen={shortcutsOpen}
                 onShortcut={handleGlobalShortcut}
                 installed={health?.cyberchefInstalled ?? false}
                 onRefreshHealth={() => void refreshHealth(true)}
@@ -290,6 +392,7 @@ export function App() {
         activeJobId={activeJob?.jobId ?? null}
         activeJobWorkspace={activeJob?.workspacePath ?? null}
         chdirRequest={terminalChdirRequest}
+        commandRequest={terminalCommandRequest}
         knowledgeRun={knowledgeRun}
         onKnowledgeRunFinished={handleKnowledgeRunFinished}
         onModeChange={setTerminalMode}
@@ -321,7 +424,23 @@ export function App() {
         onSelectJob={(jobId) => void selectJob(jobId)}
         onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
         onToggleScratchpad={() => setScratchpadOpen((prev) => !prev)}
+        onOpenShortcuts={() => {
+          setSearchOpen(false);
+          setShortcutsOpen(true);
+        }}
         onRefreshHealth={() => void refreshHealth(true)}
+      />
+
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      <GlobalDropOverlay
+        uploading={globalUploading}
+        errorMsg={globalDropError}
+        onDismissError={() => setGlobalDropError(null)}
+        onFileDrop={handleGlobalFileDrop}
       />
     </div>
   );

@@ -13,7 +13,10 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import {
+  buildJobFileRef,
   fetchLocalApi,
   fetchSqliteSchema,
   runSqliteQuery,
@@ -44,6 +47,8 @@ interface DbLogsInspectorLabProps {
   health: HealthResponse | null;
   incomingPayload: SendToPayload | null;
   incomingFileRef?: SendToFileRef;
+  onOpenTriageJob?: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -99,6 +104,8 @@ export function DbLogsInspectorLab({
   health,
   incomingPayload,
   incomingFileRef,
+  onOpenTriageJob,
+  onJumpToTriage,
   onSendTo,
 }: DbLogsInspectorLabProps) {
   const uid = useId();
@@ -503,11 +510,21 @@ export function DbLogsInspectorLab({
             )}
 
             {!effectiveSqliteJobId ? (
-              <p className="py-6 text-center text-xs text-muted">
-                Upload a <code className="font-mono text-ink">.sqlite</code>,{' '}
-                <code className="font-mono text-ink">.sqlite3</code>, or{' '}
-                <code className="font-mono text-ink">.db</code> file in the Triage tab first.
-              </p>
+              <SubTabEmptyState
+                title="No SQLite Database Selected"
+                description="Upload a .sqlite, .sqlite3, or .db file in Triage, or load an active job."
+                activeJob={activeJob}
+                onLoadActiveJob={
+                  activeJob
+                    ? () => {
+                        setSelectedSqliteJobId(activeJob.jobId);
+                        setSqliteRelPath(undefined);
+                        setSqliteTargetLabel(activeJob.identity.sanitizedName);
+                      }
+                    : undefined
+                }
+                onJumpToTriage={onJumpToTriage}
+              />
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-canvas px-3 py-2 text-xs">
@@ -581,9 +598,17 @@ export function DbLogsInspectorLab({
 
                     {showFreelist && schema.freelistSnippets.length > 0 && (
                       <div className="rounded border border-amber-500/40 bg-canvas p-3 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs text-amber-300">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-300">
                           <span>Recovered Freelist Printable Strings</span>
-                          <CopyButton value={schema.freelistSnippets.join('\n')} label="Copy All" />
+                          <OutputActionBar
+                            compact
+                            value={schema.freelistSnippets.join('\n')}
+                            label="SQLite freelist strings"
+                            copyLabel="Copy All"
+                            onOpenTriageJob={onOpenTriageJob}
+                            triageFilename="sqlite-freelist.txt"
+                            onSendTo={onSendTo}
+                          />
                         </div>
                         <pre className="max-h-40 overflow-auto font-mono text-[11px] text-ink">
                           {schema.freelistSnippets.join('\n')}
@@ -956,6 +981,31 @@ export function DbLogsInspectorLab({
                 className="w-full rounded border border-border bg-canvas p-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
               />
             </div>
+
+            {!rawLogText.trim() && (
+              <SubTabEmptyState
+                title="No Log Buffer Loaded"
+                description="Drop or select a .log file, load the active triage job, or paste raw log lines above."
+                activeJob={activeJob}
+                onLoadActiveJob={
+                  activeJob
+                    ? () => {
+                        const ref = buildJobFileRef(
+                          activeJob.jobId,
+                          activeJob.inputRelativePath,
+                          activeJob.identity.sanitizedName,
+                        );
+                        setSelectedLogJobId(activeJob.jobId);
+                        void loadLogFromUrl(ref.downloadUrl, activeJob.identity.sanitizedName);
+                      }
+                    : undefined
+                }
+                onSelectLocalFile={() => logFileRef.current?.click()}
+                onDropFile={(file) => void handleLogFileUpload(file)}
+                onJumpToTriage={onJumpToTriage}
+                loadLocalLabel="Load Log File"
+              />
+            )}
 
             {logError && (
               <div

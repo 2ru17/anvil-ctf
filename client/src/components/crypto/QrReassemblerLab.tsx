@@ -2,7 +2,6 @@ import { loadArtifactImage } from '../../lib/artifacts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import {
-  Binary,
   CheckCircle2,
   FileUp,
   FlipHorizontal2,
@@ -13,11 +12,15 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
-import { CopyButton } from '../CopyButton';
-import type { SendToFileRef, SendToSubTab, WorkbenchTabId } from '../../types/api';
+import { buildJobFileRef } from '../../lib/apiClient';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
+import type { SendToFileRef, SendToSubTab, TriageJob, WorkbenchTabId } from '../../types/api';
 
 interface QrReassemblerLabProps {
+  activeJob?: TriageJob | null;
   incomingFileRef?: SendToFileRef;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -43,7 +46,12 @@ interface QrTile {
 const BOARD_W = 560;
 const BOARD_H = 560;
 
-export function QrReassemblerLab({ incomingFileRef, onSendTo }: QrReassemblerLabProps) {
+export function QrReassemblerLab({
+  activeJob,
+  incomingFileRef,
+  onJumpToTriage,
+  onSendTo,
+}: QrReassemblerLabProps) {
   const [tiles, setTiles] = useState<QrTile[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snapToGrid, setSnapToGrid] = useState(true);
@@ -440,25 +448,54 @@ export function QrReassemblerLab({ incomingFileRef, onSendTo }: QrReassemblerLab
         )}
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              handleFiles(e.dataTransfer.files);
-            }}
-            className="xl:col-span-2 flex items-center justify-center overflow-auto rounded border border-border bg-canvas p-3"
-          >
-            <canvas
-              ref={boardCanvasRef}
-              width={BOARD_W}
-              height={BOARD_H}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              className="max-h-[520px] max-w-full cursor-move rounded border border-border"
-            />
-          </div>
+          {tiles.length === 0 ? (
+            <div className="xl:col-span-2">
+              <SubTabEmptyState
+                title="No QR Image Tiles Loaded"
+                description="Drop QR image tiles here, load the active triage job image, or jump to Triage."
+                activeJob={activeJob}
+                onLoadActiveJob={
+                  activeJob
+                    ? () => {
+                        const ref = buildJobFileRef(
+                          activeJob.jobId,
+                          activeJob.inputRelativePath,
+                          activeJob.identity.sanitizedName,
+                        );
+                        void addTileFromUrl(ref.inlineUrl, ref.name);
+                      }
+                    : undefined
+                }
+                onSelectLocalFile={() => fileInputRef.current?.click()}
+                onDropFile={(file) => {
+                  const url = URL.createObjectURL(file);
+                  void addTileFromUrl(url, file.name, true);
+                }}
+                onJumpToTriage={onJumpToTriage}
+                loadLocalLabel="Add Tile Images"
+              />
+            </div>
+          ) : (
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleFiles(e.dataTransfer.files);
+              }}
+              className="xl:col-span-2 flex items-center justify-center overflow-auto rounded border border-border bg-canvas p-3"
+            >
+              <canvas
+                ref={boardCanvasRef}
+                width={BOARD_W}
+                height={BOARD_H}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className="max-h-[520px] max-w-full cursor-move rounded border border-border"
+              />
+            </div>
+          )}
 
           <div className="space-y-3">
             <div className="rounded border border-border bg-canvas p-3 space-y-2">
@@ -474,31 +511,24 @@ export function QrReassemblerLab({ incomingFileRef, onSendTo }: QrReassemblerLab
                   <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded border border-accent/40 bg-surface p-2 font-mono text-xs text-ink">
                     {decodedText}
                   </pre>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <CopyButton value={decodedText} label="Copy" />
-                    <button
-                      type="button"
-                      onClick={() => onSendTo('cyberchef', decodedText, 'Decoded QR')}
-                      className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                    >
-                      <Binary className="h-3 w-3" />
-                      CyberChef
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendTo(
-                          /^https?:\/\//i.test(decodedText) ? 'web' : 'crypto',
-                          decodedText,
-                          'Decoded QR',
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                    >
-                      <Send className="h-3 w-3" />
-                      Send
-                    </button>
-                  </div>
+                  <OutputActionBar
+                    compact
+                    value={decodedText}
+                    label="Decoded QR"
+                    onSendTo={onSendTo}
+                    extra={
+                      /^https?:\/\//i.test(decodedText) ? (
+                        <button
+                          type="button"
+                          onClick={() => onSendTo('web', decodedText, 'Decoded QR', { subTab: 'http' })}
+                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-muted hover:text-ink"
+                        >
+                          <Send className="h-2.5 w-2.5" aria-hidden="true" />
+                          HTTP Lab
+                        </button>
+                      ) : undefined
+                    }
+                  />
                 </div>
               ) : (
                 <p className="text-xs text-muted">

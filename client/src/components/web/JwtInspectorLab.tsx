@@ -9,15 +9,28 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
 import { fetchJobWordlist, fetchMiniWordlist } from '../../lib/apiClient';
 import { crackJwtHmac, type JwtCrackResult } from '../../lib/jwtCracker';
-import type { TriageJob, TriageJobSummary } from '../../types/api';
+import type {
+  SendToFileRef,
+  SendToSubTab,
+  TriageJob,
+  TriageJobSummary,
+  WorkbenchTabId,
+} from '../../types/api';
 
 interface JwtInspectorLabProps {
   incomingJwt?: string;
   activeJob: TriageJob | null;
   jobs: TriageJobSummary[];
+  onOpenTriageJob?: (job: TriageJob) => void;
+  onSendTo?: (
+    targetTab: WorkbenchTabId,
+    payload: string,
+    label?: string,
+    options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+  ) => void;
 }
 
 interface JwtAuditFinding {
@@ -58,7 +71,13 @@ function formatUnixTimestamp(val: unknown): { label: string; epochMs: number } |
   };
 }
 
-export function JwtInspectorLab({ incomingJwt, activeJob, jobs }: JwtInspectorLabProps) {
+export function JwtInspectorLab({
+  incomingJwt,
+  activeJob,
+  jobs,
+  onOpenTriageJob,
+  onSendTo,
+}: JwtInspectorLabProps) {
   const uid = useId();
   const [jwtToken, setJwtToken] = useState('');
   const [hsSecret, setHsSecret] = useState('');
@@ -353,18 +372,32 @@ export function JwtInspectorLab({ incomingJwt, activeJob, jobs }: JwtInspectorLa
           <>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               <div className="rounded border border-border bg-canvas p-3">
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-muted">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-muted">
                   <span>Decoded Header</span>
-                  <CopyButton value={parsed.headerJson} label="Header" />
+                  <OutputActionBar
+                    compact
+                    value={parsed.headerJson}
+                    label="JWT Header"
+                    copyLabel="Header"
+                    onSendTo={onSendTo}
+                  />
                 </div>
                 <pre className="overflow-auto font-mono text-xs text-ink">
                   {parsed.headerJson}
                 </pre>
               </div>
               <div className="rounded border border-border bg-canvas p-3">
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-muted">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-muted">
                   <span>Decoded Payload</span>
-                  <CopyButton value={parsed.payloadJson} label="Payload" />
+                  <OutputActionBar
+                    compact
+                    value={parsed.payloadJson}
+                    label="JWT Payload"
+                    copyLabel="Payload"
+                    onOpenTriageJob={onOpenTriageJob}
+                    triageFilename="jwt-payload.json"
+                    onSendTo={onSendTo}
+                  />
                 </div>
                 <pre className="overflow-auto font-mono text-xs text-accent">
                   {parsed.payloadJson}
@@ -597,7 +630,13 @@ export function JwtInspectorLab({ incomingJwt, activeJob, jobs }: JwtInspectorLa
                       Cracked {crackResult.alg} secret in {crackResult.durationMs}ms ({crackResult.testedCount} tested):{' '}
                       <strong className="font-mono">{crackResult.secret}</strong>
                     </span>
-                    <CopyButton value={crackResult.secret} label="Copy Secret" />
+                    <OutputActionBar
+                      compact
+                      value={crackResult.secret}
+                      label="JWT Secret"
+                      copyLabel="Copy Secret"
+                      onSendTo={onSendTo}
+                    />
                   </div>
                 ) : (
                   <div className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

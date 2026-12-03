@@ -11,12 +11,27 @@ import {
 } from 'lucide-react';
 import { fetchJobBytes, patchSliceJob } from '../../lib/apiClient';
 import { formatBytes } from '../../lib/clipboard';
-import type { HexBytePatch, TriageJob } from '../../types/api';
+import { bytesToHex } from '../../lib/encoding';
+import type {
+  HexBytePatch,
+  SendToFileRef,
+  SendToSubTab,
+  TriageJob,
+  WorkbenchTabId,
+} from '../../types/api';
+import { OutputActionBar } from '../OutputActionBar';
 
 interface HexPatchSlicerProps {
   job: TriageJob;
   jumpTarget?: { offset: number; seq: number } | null;
   onJobCreated: (job: TriageJob) => void;
+  onSendTo?: (
+    targetTab: WorkbenchTabId,
+    payload: string,
+    label?: string,
+    options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+  ) => void;
+  onRunCommandInTerminal?: (command: string) => void;
 }
 
 const PAGE_SIZE = 4096;
@@ -81,7 +96,13 @@ function coalescePatches(patchesMap: Map<number, number>): HexBytePatch[] {
   return runs;
 }
 
-export function HexPatchSlicer({ job, jumpTarget, onJobCreated }: HexPatchSlicerProps) {
+export function HexPatchSlicer({
+  job,
+  jumpTarget,
+  onJobCreated,
+  onSendTo,
+  onRunCommandInTerminal,
+}: HexPatchSlicerProps) {
   const fileSize = job.identity.sizeBytes;
   const [pageOffset, setPageOffset] = useState(0);
   const [pageBytes, setPageBytes] = useState<Uint8Array>(new Uint8Array(0));
@@ -326,6 +347,14 @@ export function HexPatchSlicer({ job, jumpTarget, onJobCreated }: HexPatchSlicer
 
   const totalPages = Math.max(1, Math.ceil(fileSize / PAGE_SIZE));
   const currentPage = Math.floor(pageOffset / PAGE_SIZE) + 1;
+  const pageHex = useMemo(() => {
+    if (pageBytes.length === 0) return '';
+    const effective = new Uint8Array(pageBytes.length);
+    for (let i = 0; i < pageBytes.length; i += 1) {
+      effective[i] = getEffectiveByte(pageOffset + i, pageBytes[i] ?? 0);
+    }
+    return bytesToHex(effective, ' ');
+  }, [pageBytes, pageOffset, getEffectiveByte]);
 
   if (fileSize === 0) {
     return (
@@ -354,6 +383,17 @@ export function HexPatchSlicer({ job, jumpTarget, onJobCreated }: HexPatchSlicer
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {pageHex && (
+            <OutputActionBar
+              compact
+              value={pageHex}
+              label={`Hex page ${formatHexOffset(pageOffset)}`}
+              copyLabel="Copy Hex"
+              onSendTo={onSendTo}
+              onRunInTerminal={onRunCommandInTerminal}
+              terminalCommand={`xxd -s ${pageOffset} -l ${pageBytes.length} -- ${job.inputRelativePath}`}
+            />
+          )}
           {patches.size > 0 && (
             <button
               type="button"

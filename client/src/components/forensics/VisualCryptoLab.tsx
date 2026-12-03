@@ -10,11 +10,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { buildJobFileRef } from '../../lib/apiClient';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import type { SendToFileRef, TriageJob } from '../../types/api';
 
 interface VisualCryptoLabProps {
   activeJob: TriageJob | null;
   incomingFileRef?: SendToFileRef;
+  onJumpToTriage?: () => void;
 }
 
 type BlendMode = 'XOR' | 'AND' | 'OR' | 'DIFF' | 'SUB';
@@ -32,7 +34,11 @@ interface ShareLayer {
 }
 
 
-export function VisualCryptoLab({ activeJob, incomingFileRef }: VisualCryptoLabProps) {
+export function VisualCryptoLab({
+  activeJob,
+  incomingFileRef,
+  onJumpToTriage,
+}: VisualCryptoLabProps) {
   const [shares, setShares] = useState<ShareLayer[]>([]);
   const [blendMode, setBlendMode] = useState<BlendMode>('XOR');
   const [invertOutput, setInvertOutput] = useState(false);
@@ -308,16 +314,30 @@ export function VisualCryptoLab({ activeJob, incomingFileRef }: VisualCryptoLabP
             </div>
 
             {shares.length === 0 ? (
-              <div
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleFilesSelected(e.dataTransfer.files);
+              <SubTabEmptyState
+                title="No Image Shares Loaded"
+                description="Drop 2 or more share PNGs here, add the active job image, or jump back to Triage."
+                activeJob={activeJob}
+                onLoadActiveJob={
+                  activeJob
+                    ? () => {
+                        const ref = buildJobFileRef(
+                          activeJob.jobId,
+                          activeJob.inputRelativePath,
+                          activeJob.identity.sanitizedName,
+                        );
+                        void addImageFromUrl(ref.inlineUrl, ref.name);
+                      }
+                    : undefined
+                }
+                onSelectLocalFile={() => fileInputRef.current?.click()}
+                onDropFile={(file) => {
+                  const url = URL.createObjectURL(file);
+                  void addImageFromUrl(url, file.name, true);
                 }}
-                className="rounded border border-dashed border-border bg-canvas/50 p-6 text-center text-xs text-muted"
-              >
-                Drop 2 or more share PNGs here to combine them in real time.
-              </div>
+                onJumpToTriage={onJumpToTriage}
+                loadLocalLabel="Add Share Images"
+              />
             ) : (
               <div className="max-h-[400px] space-y-2 overflow-y-auto pr-1">
                 {shares.map((share, idx) => (

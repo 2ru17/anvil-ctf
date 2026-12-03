@@ -9,6 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import {
   detachPdfAttachment,
   extractOfficeEntry,
@@ -30,6 +31,7 @@ interface DocumentInspectorLabProps {
   jobs: TriageJobSummary[];
   incomingFileRef?: SendToFileRef;
   onOpenTriageJob: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
 }
 
 export function DocumentInspectorLab({
@@ -37,6 +39,7 @@ export function DocumentInspectorLab({
   jobs,
   incomingFileRef,
   onOpenTriageJob,
+  onJumpToTriage,
 }: DocumentInspectorLabProps) {
   const [selectedJobId, setSelectedJobId] = useState('');
   const [relativePathOverride, setRelativePathOverride] = useState<string | undefined>(undefined);
@@ -237,9 +240,24 @@ export function DocumentInspectorLab({
         )}
 
         {!effectiveJobId && (
-          <div className="py-8 text-center text-xs text-muted">
-            Upload a <code className="font-mono text-ink">.pdf</code>, <code className="font-mono text-ink">.docx</code>, <code className="font-mono text-ink">.xlsx</code>, <code className="font-mono text-ink">.pptx</code>, or <code className="font-mono text-ink">.odt</code> file in Triage first.
-          </div>
+          <SubTabEmptyState
+            title="No Document Selected"
+            description="Upload a .pdf, .docx, .xlsx, .pptx, or .odt file in Triage, or load an active job."
+            activeJob={activeJob}
+            onLoadActiveJob={
+              activeJob
+                ? () => {
+                    const m = detectMode(activeJob.identity.sanitizedName);
+                    setSelectedJobId(activeJob.jobId);
+                    setRelativePathOverride(undefined);
+                    setTargetName(activeJob.identity.sanitizedName);
+                    setDocMode(m);
+                    void runInspect(activeJob.jobId, m, activeJob.inputRelativePath);
+                  }
+                : undefined
+            }
+            onJumpToTriage={onJumpToTriage}
+          />
         )}
 
         {officeData && (

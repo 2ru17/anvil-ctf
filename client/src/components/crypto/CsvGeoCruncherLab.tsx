@@ -1,4 +1,4 @@
-import { fetchLocalApi } from '../../lib/apiClient';
+import { buildJobFileRef, fetchLocalApi } from '../../lib/apiClient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownUp,
@@ -8,10 +8,13 @@ import {
   Table2,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
-import type { SendToFileRef } from '../../types/api';
+import { SubTabEmptyState } from '../SubTabEmptyState';
+import type { SendToFileRef, TriageJob } from '../../types/api';
 
 interface CsvGeoCruncherLabProps {
+  activeJob?: TriageJob | null;
   incomingFileRef?: SendToFileRef;
+  onJumpToTriage?: () => void;
 }
 
 function splitCsvLine(line: string, delimiter: string): string[] {
@@ -78,7 +81,11 @@ interface GeoPair {
   distanceKm: number;
 }
 
-export function CsvGeoCruncherLab({ incomingFileRef }: CsvGeoCruncherLabProps) {
+export function CsvGeoCruncherLab({
+  activeJob,
+  incomingFileRef,
+  onJumpToTriage,
+}: CsvGeoCruncherLabProps) {
   const [rawText, setRawText] = useState('');
   const [delimiterMode, setDelimiterMode] = useState<'auto' | ',' | '\t' | ';' | '|'>('auto');
   const [viewMode, setViewMode] = useState<'table' | 'geo'>('table');
@@ -410,6 +417,21 @@ export function CsvGeoCruncherLab({ incomingFileRef }: CsvGeoCruncherLabProps) {
     void file.text().then((txt) => setRawText(txt));
   }
 
+  function handleLoadActiveJobCsv() {
+    if (!activeJob) return;
+    const ref = buildJobFileRef(
+      activeJob.jobId,
+      activeJob.inputRelativePath,
+      activeJob.identity.sanitizedName,
+    );
+    void fetchLocalApi(ref.downloadUrl)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((txt) => {
+        if (txt) setRawText(txt);
+      })
+      .catch(() => undefined);
+  }
+
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
@@ -501,6 +523,19 @@ export function CsvGeoCruncherLab({ incomingFileRef }: CsvGeoCruncherLabProps) {
           placeholder="Paste or drop CSV/TSV rows (e.g. id,label,latitude,longitude)..."
           className="w-full rounded border border-border bg-canvas p-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
         />
+
+        {!rawText.trim() && (
+          <SubTabEmptyState
+            title="No CSV or Coordinate Data Loaded"
+            description="Drop a .csv or .tsv file here, load the active triage job, or paste rows above."
+            activeJob={activeJob}
+            onLoadActiveJob={activeJob ? handleLoadActiveJobCsv : undefined}
+            onSelectLocalFile={() => fileInputRef.current?.click()}
+            onDropFile={handleFileDrop}
+            onJumpToTriage={onJumpToTriage}
+            loadLocalLabel="Load CSV/TSV"
+          />
+        )}
 
         {parsedTable.headers.length > 0 && viewMode === 'table' && (
           <div className="space-y-3">

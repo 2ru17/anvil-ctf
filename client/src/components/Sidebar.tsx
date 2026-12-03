@@ -77,7 +77,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex gap-1 overflow-x-auto p-1 md:block md:flex-1 md:space-y-1 md:overflow-visible md:p-2" aria-label="Primary workbench tabs">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.map((item, idx) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (
@@ -100,16 +100,21 @@ export function Sidebar({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="truncate text-xs font-semibold">{item.label}</span>
-                  {item.id === 'triage' && activeFlagCount > 0 && (
-                    <span className="rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent">
-                      {activeFlagCount}
-                    </span>
-                  )}
-                  {item.id === 'cyberchef' && !cyberchefInstalled && (
-                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                      setup
-                    </span>
-                  )}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {item.id === 'triage' && activeFlagCount > 0 && (
+                      <span className="rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent">
+                        {activeFlagCount}
+                      </span>
+                    )}
+                    {item.id === 'cyberchef' && !cyberchefInstalled && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        setup
+                      </span>
+                    )}
+                    <kbd className="hidden rounded border border-border/80 bg-canvas px-1 font-mono text-[9px] text-muted/70 md:inline">
+                      {idx + 1}
+                    </kbd>
+                  </div>
                 </div>
                 <p className="hidden truncate text-[11px] text-muted md:block">{item.subtitle}</p>
               </div>

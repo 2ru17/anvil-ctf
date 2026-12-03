@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,6 +14,7 @@ import {
   Search,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import { downloadArtifact } from '../../lib/artifacts';
 import {
   buildJobFileRef,
@@ -43,8 +44,10 @@ interface ArchiveLayerProbeProps {
   jobs: TriageJobSummary[];
   health: HealthResponse | null;
   incomingFileRef?: SendToFileRef;
+  incomingLabel?: string;
   onJobLoaded: (job: TriageJob) => void;
   onOpenTriageJob: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -58,11 +61,14 @@ export function ArchiveLayerProbe({
   jobs,
   health,
   incomingFileRef,
+  incomingLabel,
   onJobLoaded,
   onOpenTriageJob,
+  onJumpToTriage,
   onSendTo,
 }: ArchiveLayerProbeProps) {
   const uid = useId();
+  const steghideSectionRef = useRef<HTMLDivElement | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string>('');
   const [relativePathOverride, setRelativePathOverride] = useState<string | undefined>(undefined);
   const [targetName, setTargetName] = useState<string>('');
@@ -122,6 +128,14 @@ export function ArchiveLayerProbe({
       setTargetName(activeJob.identity.sanitizedName);
     }
   }, [incomingFileRef, activeJob, archiveJobs, selectedJobId]);
+
+  useEffect(() => {
+    if (incomingLabel?.toLowerCase().includes('steghide')) {
+      window.setTimeout(() => {
+        steghideSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    }
+  }, [incomingLabel, incomingFileRef]);
 
   const effectiveJobId = selectedJobId || activeJob?.jobId || '';
   const archiveListCheck =
@@ -380,9 +394,21 @@ export function ArchiveLayerProbe({
         </div>
 
         {!effectiveJobId ? (
-          <div className="py-8 text-center text-xs text-muted">
-            Upload an archive or stego carrier image in the <strong className="text-ink">Triage</strong> tab first.
-          </div>
+          <SubTabEmptyState
+            title="No Archive or Steghide Carrier Selected"
+            description="Upload a ZIP, RAR, 7z, or JPEG/BMP/WAV carrier in Triage, or load an active job."
+            activeJob={activeJob}
+            onLoadActiveJob={
+              activeJob
+                ? () => {
+                    setSelectedJobId(activeJob.jobId);
+                    setRelativePathOverride(undefined);
+                    setTargetName(activeJob.identity.sanitizedName);
+                  }
+                : undefined
+            }
+            onJumpToTriage={onJumpToTriage}
+          />
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-canvas px-3 py-2 text-xs">
@@ -643,7 +669,7 @@ export function ArchiveLayerProbe({
             </div>
 
             {/* Steghide Probe Panel */}
-            <div className="space-y-3 rounded border border-border bg-canvas/70 p-3.5">
+            <div ref={steghideSectionRef} className="space-y-3 rounded border border-border bg-canvas/70 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2">
                 <div className="flex items-center gap-2">
                   <FileImage className="h-4 w-4 text-accent" aria-hidden="true" />

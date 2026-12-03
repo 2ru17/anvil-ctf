@@ -21,6 +21,7 @@ interface TerminalDrawerProps {
   activeJobId: string | null;
   activeJobWorkspace: string | null;
   chdirRequest?: { jobId: string; seq: number } | null;
+  commandRequest?: { command: string; seq: number } | null;
   knowledgeRun: KnowledgeRunRequest | null;
   onKnowledgeRunFinished: () => void;
   onModeChange: (mode: 'pty' | 'fallback' | 'connecting' | 'disconnected') => void;
@@ -44,6 +45,7 @@ export function TerminalDrawer({
   activeJobId,
   activeJobWorkspace,
   chdirRequest,
+  commandRequest,
   knowledgeRun,
   onKnowledgeRunFinished,
   onModeChange,
@@ -69,6 +71,8 @@ export function TerminalDrawer({
   const fallbackHistoryRef = useRef<string[]>([]);
   const fallbackHistoryIdxRef = useRef<number>(-1);
   const fallbackRunningRef = useRef(false);
+  const lastHandledCommandSeqRef = useRef<number>(0);
+  const pendingCommandRef = useRef<string | null>(null);
 
   modeRef.current = mode;
   cwdRef.current = currentCwd;
@@ -89,6 +93,36 @@ export function TerminalDrawer({
     setActivated(true);
     setReconnectTick((n) => n + 1);
   }, [reconnectRequest]);
+
+  const deliverTerminalCommand = useCallback((cmd: string) => {
+    const term = termRef.current;
+    const ws = wsRef.current;
+    if (modeRef.current === 'pty' && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'input', data: cmd }));
+      term?.focus();
+      return true;
+    }
+    if (modeRef.current === 'fallback' && term) {
+      while (fallbackBufferRef.current.length > 0) {
+        fallbackBufferRef.current = fallbackBufferRef.current.slice(0, -1);
+        term.write('\b \b');
+      }
+      fallbackBufferRef.current = cmd;
+      term.write(cmd);
+      term.focus();
+      return true;
+    }
+    return false;
+  }, []);
+
+  useEffect(() => {
+    if (!commandRequest || commandRequest.seq === lastHandledCommandSeqRef.current) return;
+    lastHandledCommandSeqRef.current = commandRequest.seq;
+    setActivated(true);
+    if (!deliverTerminalCommand(commandRequest.command)) {
+      pendingCommandRef.current = commandRequest.command;
+    }
+  }, [commandRequest, deliverTerminalCommand]);
 
   const updateMode = useCallback(
     (nextMode: 'pty' | 'fallback' | 'connecting' | 'disconnected', diagnostic?: string) => {
@@ -371,6 +405,13 @@ export function TerminalDrawer({
             }
             term.writeln('Type "help" for available commands.');
             writeFallbackPrompt(term, msg.cwd ?? '/tmp/anvil-triage');
+          }
+          if (pendingCommandRef.current) {
+            const cmd = pendingCommandRef.current;
+            pendingCommandRef.current = null;
+            window.setTimeout(() => {
+              deliverTerminalCommand(cmd);
+            }, 80);
           }
           return;
         }

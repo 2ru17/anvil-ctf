@@ -4,11 +4,14 @@ import {
   ChevronDown,
   ClipboardList,
   FileCode2,
+  HelpCircle,
   RefreshCw,
   Search,
   Shield,
   TerminalSquare,
 } from 'lucide-react';
+import { TOOL_INSTALL_HINTS } from '../lib/toolInstallHints';
+import { CopyButton } from './CopyButton';
 import {
   HANDOFF_STATUS_META,
   type HandoffNotes,
@@ -26,6 +29,7 @@ interface TopBarProps {
   jobs: TriageJobSummary[];
   onSelectJob: (jobId: string) => void;
   onOpenSearch: () => void;
+  onOpenShortcuts: () => void;
   terminalOpen: boolean;
   onToggleTerminal: () => void;
   scratchpadOpen: boolean;
@@ -47,6 +51,7 @@ export function TopBar({
   jobs,
   onSelectJob,
   onOpenSearch,
+  onOpenShortcuts,
   terminalOpen,
   onToggleTerminal,
   scratchpadOpen,
@@ -60,6 +65,7 @@ export function TopBar({
   onImportNotes,
 }: TopBarProps) {
   const [healthOpen, setHealthOpen] = useState(false);
+  const [installDistro, setInstallDistro] = useState<'apt' | 'dnf'>('apt');
   const [jobsOpen, setJobsOpen] = useState(false);
   const healthRef = useRef<HTMLDivElement | null>(null);
   const jobsRef = useRef<HTMLDivElement | null>(null);
@@ -255,6 +261,16 @@ export function TopBar({
           </kbd>
         </button>
 
+        <button
+          type="button"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          onClick={onOpenShortcuts}
+          className="tactical-transition flex items-center justify-center rounded border border-border bg-canvas px-2 py-1 text-xs text-muted hover:border-accent/50 hover:text-ink"
+        >
+          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+
         <div ref={healthRef} className="lg:relative">
           <button
             type="button"
@@ -276,22 +292,48 @@ export function TopBar({
 
           {healthOpen && (
             <div className="absolute right-2 top-full mt-1.5 max-h-[calc(100dvh-4rem)] max-w-[calc(100vw-1rem)] w-[420px] overflow-y-auto lg:right-0 rounded-md border border-border bg-surface p-3 shadow-2xl">
-              <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-2">
                 <div>
                   <h3 className="text-xs font-semibold text-ink">Local CLI & Runtime Probe</h3>
                   <p className="text-[11px] text-muted">
                     Missing tools disable only their specific check.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onRefreshHealth}
-                  disabled={healthLoading}
-                  className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-subtle px-2 py-1 text-[11px] text-ink hover:border-accent/50 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin' : ''}`} />
-                  Probe
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex rounded border border-border bg-canvas p-0.5 font-mono text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setInstallDistro('apt')}
+                      className={`rounded px-1.5 py-0.5 ${
+                        installDistro === 'apt'
+                          ? 'bg-accent/15 text-accent'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Kali/apt
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstallDistro('dnf')}
+                      className={`rounded px-1.5 py-0.5 ${
+                        installDistro === 'dnf'
+                          ? 'bg-accent/15 text-accent'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Fedora/dnf
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onRefreshHealth}
+                    disabled={healthLoading}
+                    className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-subtle px-2 py-1 text-[11px] text-ink hover:border-accent/50 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin' : ''}`} />
+                    Probe
+                  </button>
+                </div>
               </div>
 
               <div className="mb-2 grid grid-cols-2 gap-1.5 text-[11px]">
@@ -302,39 +344,66 @@ export function TopBar({
                   </span>
                 </div>
                 <div className="rounded border border-border bg-canvas px-2 py-1.5">
-                  <span className="text-muted">CyberChef: </span>
-                  <span className={health?.cyberchefInstalled ? 'font-mono text-accent' : 'font-mono text-amber-300'}>
-                    {health?.cyberchefInstalled ? 'installed' : 'not installed'}
-                  </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <div>
+                      <span className="text-muted">CyberChef: </span>
+                      <span className={health?.cyberchefInstalled ? 'font-mono text-accent' : 'font-mono text-amber-300'}>
+                        {health?.cyberchefInstalled ? 'installed' : 'not installed'}
+                      </span>
+                    </div>
+                    {!health?.cyberchefInstalled && (
+                      <CopyButton value="./scripts/setup-vm.sh --cyberchef-only" label="Install" />
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
-                {(health?.tools ?? []).map((tool) => (
-                  <div
-                    key={tool.name}
-                    className="flex items-center justify-between gap-2 rounded border border-border/70 bg-canvas/70 px-2 py-1.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold text-ink">{tool.name}</span>
-                        <span className="text-[10px] uppercase text-muted">{tool.category}</span>
+              <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                {(health?.tools ?? []).map((tool) => {
+                  const hint = TOOL_INSTALL_HINTS[tool.name];
+                  const installCmd = hint ? (installDistro === 'dnf' ? hint.dnf : hint.apt) : null;
+                  return (
+                    <div
+                      key={tool.name}
+                      className="space-y-1.5 rounded border border-border/70 bg-canvas/70 px-2 py-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-ink">{tool.name}</span>
+                            <span className="text-[10px] uppercase text-muted">{tool.category}</span>
+                          </div>
+                          <div className="truncate text-[11px] text-muted">
+                            {tool.installed ? tool.version : tool.purpose}
+                          </div>
+                        </div>
+                        {tool.installed ? (
+                          <span className="shrink-0 rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                            ready
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                            not installed
+                          </span>
+                        )}
                       </div>
-                      <div className="truncate text-[11px] text-muted">
-                        {tool.installed ? tool.version : tool.purpose}
-                      </div>
+
+                      {!tool.installed && hint && installCmd && (
+                        <div className="space-y-1 border-t border-border/60 pt-1">
+                          <div className="text-[10px] text-muted">
+                            Used by: <span className="text-ink">{hint.usedBy}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 rounded border border-border bg-surface px-2 py-1">
+                            <code className="min-w-0 flex-1 truncate font-mono text-[10px] text-amber-200">
+                              {installCmd}
+                            </code>
+                            <CopyButton value={installCmd} label="Copy" />
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    {tool.installed ? (
-                      <span className="shrink-0 rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                        ready
-                      </span>
-                    ) : (
-                      <span className="shrink-0 rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                        not installed
-                      </span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { extractDiskItem, inspectDiskBlob } from '../../lib/apiClient';
 import { formatBytes } from '../../lib/clipboard';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import type {
   DiskInspectResponse,
   SendToFileRef,
@@ -21,6 +22,7 @@ interface DiskBackupInspectorLabProps {
   jobs: TriageJobSummary[];
   incomingFileRef?: SendToFileRef;
   onOpenTriageJob: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
 }
 
 export function DiskBackupInspectorLab({
@@ -28,6 +30,7 @@ export function DiskBackupInspectorLab({
   jobs,
   incomingFileRef,
   onOpenTriageJob,
+  onJumpToTriage,
 }: DiskBackupInspectorLabProps) {
   const uid = useId();
   const [selectedJobId, setSelectedJobId] = useState('');
@@ -160,9 +163,22 @@ export function DiskBackupInspectorLab({
         </div>
 
         {!effectiveJobId && (
-          <div className="py-8 text-center text-xs text-muted">
-            Upload a disk image or backup archive in the <strong className="text-ink">Triage</strong> tab first.
-          </div>
+          <SubTabEmptyState
+            title="No Disk Image or Backup Selected"
+            description="Upload a .dd, .img, .iso, .ext4, .bkp, or compressed archive in Triage, or load an active job."
+            activeJob={activeJob}
+            onLoadActiveJob={
+              activeJob
+                ? () => {
+                    setSelectedJobId(activeJob.jobId);
+                    setRelativePathOverride(undefined);
+                    setTargetName(activeJob.identity.sanitizedName);
+                    void runInspect(activeJob.jobId, activeJob.inputRelativePath);
+                  }
+                : undefined
+            }
+            onJumpToTriage={onJumpToTriage}
+          />
         )}
 
         {errorMsg && (

@@ -1,15 +1,17 @@
 import { downloadArtifact } from '../lib/artifacts';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  Binary,
+  ArrowRight,
   ClipboardList,
+  ClipboardPaste,
   Download,
   FileSearch,
   FileUp,
   Flag,
   FolderArchive,
+  Globe,
   Hash,
   Layers,
   Loader2,
@@ -21,6 +23,7 @@ import {
   TerminalSquare,
 } from 'lucide-react';
 import { CopyButton } from '../components/CopyButton';
+import { OutputActionBar } from '../components/OutputActionBar';
 import { ByteEntropySparkline } from '../components/triage/ByteEntropySparkline';
 import { ExifGpsMapCard } from '../components/triage/ExifGpsMapCard';
 import { HandoffScratchpad } from '../components/triage/HandoffScratchpad';
@@ -29,6 +32,12 @@ import { buildJobFileRef, carveJob, retriageArtifact, uploadTriageFile } from '.
 import { formatBytes } from '../lib/clipboard';
 import { extractGpsFromExifRows } from '../lib/exifGps';
 import { HANDOFF_STATUS_META, type HandoffNotes } from '../lib/handoffNotes';
+import { detectPastedSnippet } from '../lib/snippetDetector';
+import {
+  parseExifRows,
+  recommendNextActions,
+  type RecommendedAction,
+} from '../lib/triageAdvisor';
 import type { NotesSyncState } from '../lib/useHandoffNotes';
 import type {
   SendToFileRef,
@@ -51,6 +60,7 @@ interface TriageViewProps {
     options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
   ) => void;
   onOpenInTerminal: (jobId: string) => void;
+  onRunCommandInTerminal: (command: string) => void;
   handoffNotes: HandoffNotes | null;
   syncEnabled: boolean;
   syncState: NotesSyncState;
@@ -113,32 +123,6 @@ function StatusBadge({ check }: { check: TriageCheckResult }) {
   );
 }
 
-function parseExifRows(output: string): { group: string; tag: string; value: string }[] {
-  const rows: { group: string; tag: string; value: string }[] = [];
-  for (const rawLine of output.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    const grpMatch = line.match(/^\[([^\]]+)\]\s+([^:]+?)\s*:\s*(.*)$/);
-    if (grpMatch) {
-      rows.push({
-        group: grpMatch[1] ?? 'Meta',
-        tag: (grpMatch[2] ?? '').trim(),
-        value: grpMatch[3] ?? '',
-      });
-      continue;
-    }
-    const colonIdx = line.indexOf(':');
-    if (colonIdx > 0) {
-      rows.push({
-        group: 'Tag',
-        tag: line.slice(0, colonIdx).trim(),
-        value: line.slice(colonIdx + 1).trim(),
-      });
-    }
-  }
-  return rows;
-}
-
 export function TriageView({
   activeJob,
   jobs,
@@ -146,6 +130,7 @@ export function TriageView({
   onSelectJob,
   onSendTo,
   onOpenInTerminal,
+  onRunCommandInTerminal,
   handoffNotes,
   syncEnabled,
   syncState,
@@ -153,8 +138,11 @@ export function TriageView({
   onUpdateNotes,
   onImportNotes,
 }: TriageViewProps) {
+  const uid = useId();
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [savingPaste, setSavingPaste] = useState(false);
   const [carving, setCarving] = useState(false);
   const [retriagingPath, setRetriagingPath] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -164,6 +152,49 @@ export function TriageView({
   const [selectedTypeCheckId, setSelectedTypeCheckId] = useState<string | null>(null);
   const [hexJumpTarget, setHexJumpTarget] = useState<{ offset: number; seq: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const snippetDetection = useMemo(() => detectPastedSnippet(pasteText), [pasteText]);
+  const nextActions = useMemo(
+    () => (activeJob ? recommendNextActions(activeJob) : []),
+    [activeJob],
+  );
+
+  async function handleSavePasteAsJob() {
+    if (!pasteText.trim()) return;
+    setErrorMsg(null);
+    setSavingPaste(true);
+    try {
+      const file = new File([pasteText], 'pasted-snippet.txt', { type: 'text/plain' });
+      const job = await uploadTriageFile(file);
+      onJobLoaded(job);
+      setOutputTab('overview');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save pasted snippet as triage job');
+    } finally {
+      setSavingPaste(false);
+    }
+  }
+
+  function executeRecommendedAction(action: RecommendedAction) {
+    if (!activeJob) return;
+    if (action.kind === 'triage-tab' && action.triageTab) {
+      setOutputTab(action.triageTab);
+      return;
+    }
+    if (action.kind === 'route' && action.targetTab) {
+      const fileRef = action.useActiveFileRef
+        ? buildJobFileRef(
+            activeJob.jobId,
+            activeJob.inputRelativePath,
+            activeJob.identity.sanitizedName,
+          )
+        : undefined;
+      onSendTo(action.targetTab, action.payload ?? '', action.payloadLabel ?? action.label, {
+        subTab: action.subTab,
+        fileRef,
+      });
+    }
+  }
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
@@ -294,7 +325,7 @@ export function TriageView({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -306,31 +337,31 @@ export function TriageView({
             setDragging(false);
             void handleFile(e.dataTransfer.files?.[0]);
           }}
-          className={`tactical-transition xl:col-span-2 flex flex-col justify-between rounded-lg border border-dashed p-5 ${
+          className={`tactical-transition xl:col-span-4 flex flex-col justify-between rounded-lg border border-dashed p-4 ${
             dragging
               ? 'border-accent bg-accent/10'
               : 'border-border bg-surface hover:border-accent/50'
           }`}
         >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3">
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-canvas text-accent">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-canvas text-accent">
                 {uploading ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <FileUp className="h-5 w-5" />
+                  <FileUp className="h-4 w-4" />
                 )}
               </div>
               <div>
                 <h1 className="text-sm font-semibold text-ink">Universal File Triage</h1>
                 <p className="mt-0.5 text-xs text-muted">
-                  Drop any binary, image, audio, PCAP, archive, log, CSV, or JSON artifact to run parallel first-pass triage inside{' '}
+                  Drop any file here or anywhere in the window to run parallel triage inside{' '}
                   <code className="font-mono text-ink">/tmp/anvil-triage-&lt;uid&gt;/&lt;jobId&gt;/</code>.
                 </p>
               </div>
             </div>
 
-            <div className="shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -360,7 +391,108 @@ export function TriageView({
           )}
         </div>
 
-        <div className="rounded-lg border border-border bg-surface p-4">
+        <div className="xl:col-span-5 flex flex-col justify-between rounded-lg border border-border bg-surface p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor={`${uid}-paste-snippet`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              <span>Paste Text / Flag / Cipher / Hash / JWT</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-1">
+              {snippetDetection ? (
+                snippetDetection.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] text-accent"
+                  >
+                    {tag}
+                  </span>
+                ))
+              ) : (
+                <span className="font-mono text-[10px] text-muted">auto-detects format</span>
+              )}
+            </div>
+          </div>
+
+          <textarea
+            id={`${uid}-paste-snippet`}
+            rows={3}
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            placeholder="Paste JWT, MD5/SHA hash, \xNN escaped hex, decimal bytes, Base64, URL, or PowerShell -enc..."
+            className="w-full rounded border border-border bg-canvas px-2.5 py-2 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="truncate text-[11px] text-muted">
+              {snippetDetection ? snippetDetection.detail : 'Paste text to route or save as pasted-snippet.txt'}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!pasteText.trim()}
+                onClick={() => {
+                  const isHash = snippetDetection?.kind === 'hash';
+                  onSendTo(
+                    'crypto',
+                    pasteText.trim(),
+                    isHash ? 'Pasted hash' : 'Auto-Decode pasted snippet',
+                    { subTab: isHash ? 'hashes' : 'onion' },
+                  );
+                }}
+                className="tactical-transition inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25 disabled:opacity-45"
+              >
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                {snippetDetection?.kind === 'hash' ? 'Crack Hash in Crypto' : 'Auto-Decode in Crypto'}
+              </button>
+
+              {snippetDetection?.kind === 'powershell' && (
+                <button
+                  type="button"
+                  disabled={!pasteText.trim()}
+                  onClick={() =>
+                    onSendTo('forensics', pasteText, 'Pasted script', { subTab: 'binary' })
+                  }
+                  className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink hover:border-accent/50 hover:text-accent disabled:opacity-45"
+                >
+                  Deobfuscate Script
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={!pasteText.trim()}
+                onClick={() =>
+                  onSendTo('web', pasteText.trim(), 'Pasted Web artifact', {
+                    subTab: snippetDetection?.kind === 'url' ? 'http' : 'jwt',
+                  })
+                }
+                className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink hover:border-accent/50 hover:text-accent disabled:opacity-45"
+              >
+                <Globe className="h-3 w-3" aria-hidden="true" />
+                Inspect in Web Lab
+              </button>
+
+              <button
+                type="button"
+                disabled={!pasteText.trim() || savingPaste}
+                onClick={() => void handleSavePasteAsJob()}
+                className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink hover:border-accent/50 hover:text-accent disabled:opacity-45"
+              >
+                {savingPaste ? (
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileUp className="h-3 w-3" aria-hidden="true" />
+                )}
+                Save as Triage Job
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="xl:col-span-3 rounded-lg border border-border bg-surface p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
               Recent Jobs ({jobs.length})
@@ -473,28 +605,53 @@ export function TriageView({
               </div>
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5">
-              <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted">
-                <Send className="h-3 w-3 text-accent" />
-                Send Active File To:
-              </span>
-              {FILE_ROUTE_TARGETS.map((target) => (
-                <button
-                  key={target.label}
-                  type="button"
-                  onClick={() =>
-                    routeFile(
-                      activeJob.inputRelativePath,
-                      activeJob.identity.sanitizedName,
-                      target,
-                    )
-                  }
-                  className="tactical-transition rounded border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted hover:border-accent/50 hover:text-accent"
-                >
-                  {target.label}
-                </button>
-              ))}
-            </div>
+            {nextActions.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-md border border-accent/40 bg-accent/10 px-3 py-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Recommended Next Steps:
+                </span>
+                {nextActions.map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={() => executeRecommendedAction(action)}
+                    className="tactical-transition inline-flex items-center gap-1.5 rounded border border-accent/50 bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent hover:bg-subtle hover:text-accent"
+                  >
+                    <span>{action.label}</span>
+                    <span className="font-mono text-[10px] text-muted">({action.reason})</span>
+                    <ArrowRight className="h-3 w-3 text-accent" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <details className="mt-2.5 border-t border-border/70 pt-2">
+              <summary className="cursor-pointer select-none text-[11px] font-medium text-muted hover:text-ink">
+                <span className="inline-flex items-center gap-1">
+                  <Send className="h-3 w-3 text-accent" aria-hidden="true" />
+                  All File Routes ({FILE_ROUTE_TARGETS.length} tools)
+                </span>
+              </summary>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {FILE_ROUTE_TARGETS.map((target) => (
+                  <button
+                    key={target.label}
+                    type="button"
+                    onClick={() =>
+                      routeFile(
+                        activeJob.inputRelativePath,
+                        activeJob.identity.sanitizedName,
+                        target,
+                      )
+                    }
+                    className="tactical-transition rounded border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted hover:border-accent/50 hover:text-accent"
+                  >
+                    {target.label}
+                  </button>
+                ))}
+              </div>
+            </details>
           </div>
 
           {activeJob.identity.magicMismatch && (
@@ -655,8 +812,9 @@ export function TriageView({
                           title="Flag Patterns"
                           items={activeJob.indicators.flags}
                           accentIcon={<Flag className="h-3 w-3 text-accent" />}
-                          sendTarget={{ tab: 'osint', label: 'Flag hit' }}
+                          sendTarget={{ tab: 'osint', label: 'Flag hit', buttonLabel: 'Notes' }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="Detected Hashes"
@@ -668,20 +826,34 @@ export function TriageView({
                             tab: 'crypto',
                             subTab: 'hashes',
                             label: 'Detected hash',
+                            buttonLabel: 'Crack Hash',
                           }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="JWT Tokens"
                           items={activeJob.indicators.jwts}
-                          sendTarget={{ tab: 'web', subTab: 'jwt', label: 'Extracted JWT' }}
+                          sendTarget={{
+                            tab: 'web',
+                            subTab: 'jwt',
+                            label: 'Extracted JWT',
+                            buttonLabel: 'JWT Lab',
+                          }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="URLs"
                           items={activeJob.indicators.urls}
-                          sendTarget={{ tab: 'web', subTab: 'http', label: 'Extracted URL' }}
+                          sendTarget={{
+                            tab: 'web',
+                            subTab: 'http',
+                            label: 'Extracted URL',
+                            buttonLabel: 'HTTP Lab',
+                          }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="Base64 File-Signature Hits"
@@ -693,8 +865,10 @@ export function TriageView({
                             tab: 'crypto',
                             subTab: 'signatures',
                             label: 'Base64 signature hit',
+                            buttonLabel: 'Sig Radar',
                           }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="Base64 Blobs"
@@ -703,20 +877,24 @@ export function TriageView({
                             tab: 'crypto',
                             subTab: 'signatures',
                             label: 'Base64 blob',
+                            buttonLabel: 'Sig Radar',
                           }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="Emails"
                           items={activeJob.indicators.emails}
-                          sendTarget={{ tab: 'osint', label: 'Extracted email' }}
+                          sendTarget={{ tab: 'osint', label: 'Extracted email', buttonLabel: 'OSINT' }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                         <IndicatorGroup
                           title="IPv4 Addresses"
                           items={activeJob.indicators.ips}
-                          sendTarget={{ tab: 'osint', label: 'Extracted IP' }}
+                          sendTarget={{ tab: 'osint', label: 'Extracted IP', buttonLabel: 'OSINT' }}
                           onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
                         />
                       </div>
                     )}
@@ -802,6 +980,8 @@ export function TriageView({
                   <HexPatchSlicer
                     job={activeJob}
                     jumpTarget={hexJumpTarget}
+                    onSendTo={onSendTo}
+                    onRunCommandInTerminal={onRunCommandInTerminal}
                     onJobCreated={(newJob) => {
                       onJobLoaded(newJob);
                       setOutputTab('overview');
@@ -822,28 +1002,34 @@ export function TriageView({
 
                   {xxdCheck && (
                     <div className="rounded border border-border bg-canvas p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-semibold text-ink">
                             xxd Head & Tail Dump
                           </span>
                           <StatusBadge check={xxdCheck} />
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSendTo('crypto', xxdCheck.output, 'xxd hex dump', {
-                                subTab: 'signatures',
-                              })
-                            }
-                            className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-accent"
-                          >
-                            <Send className="h-3 w-3" />
-                            Signature Radar
-                          </button>
-                          <CopyButton value={xxdCheck.output || xxdCheck.errorOutput || ''} label="Copy" />
-                        </div>
+                        <OutputActionBar
+                          value={xxdCheck.output || xxdCheck.errorOutput || ''}
+                          label="xxd hex dump"
+                          onSendTo={onSendTo}
+                          onOpenTriageJob={onJobLoaded}
+                          triageFilename="xxd-dump.txt"
+                          extra={
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSendTo('crypto', xxdCheck.output, 'xxd hex dump', {
+                                  subTab: 'signatures',
+                                })
+                              }
+                              className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-accent"
+                            >
+                              <Send className="h-3 w-3" aria-hidden="true" />
+                              Signature Radar
+                            </button>
+                          }
+                        />
                       </div>
                       {xxdCheck.status === 'not_installed' ? (
                         <div className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -866,7 +1052,7 @@ export function TriageView({
                           </span>
                           <StatusBadge check={stringsCheck} />
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <div className="relative">
                             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
                             <input
@@ -877,17 +1063,13 @@ export function TriageView({
                               className="rounded border border-border bg-surface py-1 pl-8 pr-3 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
                             />
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSendTo('cyberchef', filteredStringsLines.join('\n'), 'strings output')
-                            }
-                            className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-accent"
-                          >
-                            <Binary className="h-3 w-3" />
-                            CyberChef
-                          </button>
-                          <CopyButton value={filteredStringsLines.join('\n')} label="Copy" />
+                          <OutputActionBar
+                            value={filteredStringsLines.join('\n')}
+                            label="strings output"
+                            onSendTo={onSendTo}
+                            onOpenTriageJob={onJobLoaded}
+                            triageFilename="strings-output.txt"
+                          />
                         </div>
                       </div>
                       {stringsCheck.status === 'not_installed' ? (
@@ -1073,41 +1255,30 @@ export function TriageView({
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onSendTo(
-                                    'crypto',
-                                    activeTypeCheck.output,
-                                    `${activeTypeCheck.tool} output`,
-                                    { subTab: 'signatures' },
-                                  )
-                                }
-                                className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-ink"
-                              >
-                                <Send className="h-3 w-3" />
-                                Send to Crypto
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onSendTo(
-                                    'cyberchef',
-                                    activeTypeCheck.output,
-                                    `${activeTypeCheck.tool} output`,
-                                  )
-                                }
-                                className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-ink"
-                              >
-                                <Binary className="h-3 w-3" />
-                                CyberChef
-                              </button>
-                              <CopyButton
-                                value={activeTypeCheck.output || activeTypeCheck.errorOutput || ''}
-                                label="Output"
-                              />
-                            </div>
+                            <OutputActionBar
+                              value={activeTypeCheck.output || activeTypeCheck.errorOutput || ''}
+                              label={`${activeTypeCheck.tool} output`}
+                              onSendTo={onSendTo}
+                              onOpenTriageJob={onJobLoaded}
+                              triageFilename={`${activeTypeCheck.tool}-output.txt`}
+                              extra={
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSendTo(
+                                      'crypto',
+                                      activeTypeCheck.output,
+                                      `${activeTypeCheck.tool} output`,
+                                      { subTab: 'signatures' },
+                                    )
+                                  }
+                                  className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:border-accent/50 hover:text-ink"
+                                >
+                                  <Send className="h-3 w-3" aria-hidden="true" />
+                                  Sig Radar
+                                </button>
+                              }
+                            />
                           </div>
 
                           {activeTypeCheck.status === 'not_installed' ? (
@@ -1155,18 +1326,20 @@ function IndicatorGroup({
   accentIcon,
   sendTarget,
   onSendTo,
+  onOpenTriageJob,
 }: {
   title: string;
   items: string[];
   rawValues?: string[];
   accentIcon?: React.ReactNode;
-  sendTarget: { tab: WorkbenchTabId; subTab?: SendToSubTab; label: string };
+  sendTarget: { tab: WorkbenchTabId; subTab?: SendToSubTab; label: string; buttonLabel?: string };
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
     label?: string,
     options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
   ) => void;
+  onOpenTriageJob: (job: TriageJob) => void;
 }) {
   if (items.length === 0) return null;
 
@@ -1179,30 +1352,37 @@ function IndicatorGroup({
         </span>
         <span className="font-mono text-accent">{items.length}</span>
       </div>
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         {items.slice(0, 15).map((item, idx) => {
           const raw = rawValues?.[idx] ?? item;
           return (
             <div
               key={`${title}-${idx}`}
-              className="flex items-center justify-between gap-2 rounded bg-surface px-2 py-1"
+              className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface px-2 py-1.5"
             >
-              <code className="truncate font-mono text-[11px] text-ink">{item}</code>
-              <div className="flex shrink-0 items-center gap-1">
-                <CopyButton value={raw} label="Copy" />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSendTo(sendTarget.tab, raw, sendTarget.label, {
-                      subTab: sendTarget.subTab,
-                    })
-                  }
-                  className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-subtle px-1.5 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
-                >
-                  <Send className="h-2.5 w-2.5" />
-                  Send
-                </button>
-              </div>
+              <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">{item}</code>
+              <OutputActionBar
+                compact
+                value={raw}
+                label={sendTarget.label}
+                onSendTo={onSendTo}
+                onOpenTriageJob={onOpenTriageJob}
+                triageFilename="indicator-hit.txt"
+                extra={
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendTo(sendTarget.tab, raw, sendTarget.label, {
+                        subTab: sendTarget.subTab,
+                      })
+                    }
+                    className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-subtle px-1.5 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
+                  >
+                    <Send className="h-2.5 w-2.5" aria-hidden="true" />
+                    {sendTarget.buttonLabel ?? 'Send'}
+                  </button>
+                }
+              />
             </div>
           );
         })}

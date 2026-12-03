@@ -12,6 +12,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import {
   buildJobFileRef,
   fetchLocalApi,
@@ -32,6 +34,7 @@ interface StructureRepairLabProps {
   activeJob: TriageJob | null;
   incomingFileRef?: SendToFileRef;
   onOpenTriageJob: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -65,6 +68,7 @@ export function StructureRepairLab({
   activeJob,
   incomingFileRef,
   onOpenTriageJob,
+  onJumpToTriage,
   onSendTo,
 }: StructureRepairLabProps) {
   const [rawBytes, setRawBytes] = useState<Uint8Array | null>(null);
@@ -395,17 +399,26 @@ export function StructureRepairLab({
         )}
 
         {!loading && !rawBytes && (
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              handleLocalFile(e.dataTransfer.files?.[0]);
-            }}
-            className="rounded border border-dashed border-border bg-canvas/50 py-10 text-center text-xs text-muted"
-          >
-            Drop a <code className="font-mono text-ink">.png</code> or{' '}
-            <code className="font-mono text-ink">.jpg</code> file here, or send an artifact from Triage.
-          </div>
+          <SubTabEmptyState
+            title="No PNG or JPEG Loaded"
+            description="Drop a PNG or JPEG here, load the active triage job, or return to Triage."
+            activeJob={activeJob}
+            onLoadActiveJob={
+              activeJob
+                ? () =>
+                    void loadFromJobRef(
+                      activeJob.jobId,
+                      activeJob.inputRelativePath,
+                      activeJob.identity.sanitizedName,
+                      `manual:${activeJob.jobId}:${Date.now()}`,
+                    )
+                : undefined
+            }
+            onSelectLocalFile={() => fileInputRef.current?.click()}
+            onDropFile={handleLocalFile}
+            onJumpToTriage={onJumpToTriage}
+            loadLocalLabel="Load PNG / JPEG"
+          />
         )}
 
         {!loading && rawBytes && !structure && (
@@ -453,34 +466,43 @@ export function StructureRepairLab({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={carvingTail}
-                      onClick={() => void handleCarveTrailing()}
-                      className="tactical-transition inline-flex items-center gap-1.5 rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
-                    >
-                      {carvingTail ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Scissors className="h-3.5 w-3.5" />
-                      )}
-                      Carve &amp; Re-Triage Trailing Bytes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerBytesDownload(
-                          rawBytes.subarray(structure.trailingData!.offset),
-                          `${sourceMeta?.name ?? 'artifact'}.trailing.bin`,
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2.5 py-1 text-xs text-ink hover:border-accent/50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Save Trailing
-                    </button>
-                  </div>
+                  <OutputActionBar
+                    compact
+                    value={structure.trailingData.hexPreview}
+                    label="Trailing bytes hex"
+                    copyLabel="Copy Hex"
+                    onSendTo={onSendTo}
+                    extra={
+                      <>
+                        <button
+                          type="button"
+                          disabled={carvingTail}
+                          onClick={() => void handleCarveTrailing()}
+                          className="tactical-transition inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
+                        >
+                          {carvingTail ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Scissors className="h-3 w-3" />
+                          )}
+                          Carve &amp; Re-Triage Trailing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerBytesDownload(
+                              rawBytes.subarray(structure.trailingData!.offset),
+                              `${sourceMeta?.name ?? 'artifact'}.trailing.bin`,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink hover:border-accent/50"
+                        >
+                          <Download className="h-3 w-3" />
+                          Save Trailing
+                        </button>
+                      </>
+                    }
+                  />
                 </div>
 
                 <pre className="max-h-24 overflow-auto rounded border border-border bg-canvas p-2 font-mono text-[11px] text-ink">
@@ -718,14 +740,22 @@ export function StructureRepairLab({
             {structure.format === 'png' && (
               <div className="space-y-3">
                 {pngCheckFromJob && (
-                  <div className="rounded border border-border bg-canvas p-3 space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono font-semibold text-ink">
-                        pngcheck Validation ({pngCheckFromJob.summary ?? pngCheckFromJob.status})
-                      </span>
-                      <span className="rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                        {pngCheckFromJob.status}
-                      </span>
+                  <div className="rounded border border-border bg-canvas p-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-ink">
+                          pngcheck Validation ({pngCheckFromJob.summary ?? pngCheckFromJob.status})
+                        </span>
+                        <span className="rounded bg-subtle px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                          {pngCheckFromJob.status}
+                        </span>
+                      </div>
+                      <OutputActionBar
+                        compact
+                        value={pngCheckFromJob.output || pngCheckFromJob.errorOutput || ''}
+                        label="pngcheck output"
+                        onSendTo={onSendTo}
+                      />
                     </div>
                     <pre className="max-h-28 overflow-auto font-mono text-[11px] text-muted">
                       {pngCheckFromJob.output || pngCheckFromJob.errorOutput || '(no output)'}

@@ -2,7 +2,6 @@ import { downloadArtifact } from '../../lib/artifacts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Binary,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -16,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import { UsbHidDecoderPanel } from './UsbHidDecoderPanel';
 import {
   buildJobFileRef,
@@ -54,6 +55,7 @@ interface PcapInspectorLabProps {
   incomingFilter: SendToPayload | null;
   onJobLoaded: (job: TriageJob) => void;
   onOpenTriageJob: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -107,6 +109,7 @@ export function PcapInspectorLab({
   incomingFilter,
   onJobLoaded,
   onOpenTriageJob,
+  onJumpToTriage,
   onSendTo,
 }: PcapInspectorLabProps) {
   const [selectedJobId, setSelectedJobId] = useState('');
@@ -189,9 +192,15 @@ export function PcapInspectorLab({
   }, [incomingFileRef, activeJob, pcapJobs, selectedJobId]);
 
   useEffect(() => {
-    if (!incomingFilter?.payload) return;
-    setDisplayFilter(incomingFilter.payload);
-    setSearchMode('filter');
+    if (!incomingFilter) return;
+    if (incomingFilter.label?.toLowerCase().includes('usb')) {
+      setBottomOpen(true);
+      setBottomTab('usb-hid');
+    }
+    if (incomingFilter.payload) {
+      setDisplayFilter(incomingFilter.payload);
+      setSearchMode('filter');
+    }
   }, [incomingFilter]);
 
   const effectiveJobId = selectedJobId || '';
@@ -449,11 +458,21 @@ export function PcapInspectorLab({
         )}
 
         {!effectiveJobId ? (
-          <div className="py-8 text-center text-xs text-muted">
-            Upload a <code className="font-mono text-ink">.pcap</code> or{' '}
-            <code className="font-mono text-ink">.pcapng</code> capture in the{' '}
-            <strong className="text-ink">Triage</strong> tab to inspect packets.
-          </div>
+          <SubTabEmptyState
+            title="No PCAP Capture Selected"
+            description="Upload a .pcap or .pcapng capture in Triage, or load an active job."
+            activeJob={activeJob}
+            onLoadActiveJob={
+              activeJob
+                ? () => {
+                    setSelectedJobId(activeJob.jobId);
+                    setRelativePathOverride(undefined);
+                    setTargetName(activeJob.identity.sanitizedName);
+                  }
+                : undefined
+            }
+            onJumpToTriage={onJumpToTriage}
+          />
         ) : (
           <>
             <form
@@ -903,19 +922,15 @@ export function PcapInspectorLab({
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-muted">Raw Frame Bytes</span>
                         {packetDetail?.frameHex && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSendTo('cyberchef', packetDetail.frameHex, `Frame #${packetDetail.frameNumber} hex`)
-                              }
-                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                            >
-                              <Binary className="h-3 w-3" />
-                              CyberChef
-                            </button>
-                            <CopyButton value={packetDetail.frameHex} label="Copy Hex" />
-                          </div>
+                          <OutputActionBar
+                            compact
+                            value={packetDetail.frameHex}
+                            label={`Frame #${packetDetail.frameNumber} hex`}
+                            copyLabel="Copy Hex"
+                            onOpenTriageJob={onOpenTriageJob}
+                            triageFilename={`frame-${packetDetail.frameNumber}.hex.txt`}
+                            onSendTo={onSendTo}
+                          />
                         )}
                       </div>
                       {!packetDetail ? (
@@ -986,23 +1001,14 @@ export function PcapInspectorLab({
                         </div>
 
                         {streamContent && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSendTo(
-                                  'cyberchef',
-                                  streamContent,
-                                  `${streamProto.toUpperCase()} stream #${streamIndex}`,
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                            >
-                              <Binary className="h-3 w-3" />
-                              Send to CyberChef
-                            </button>
-                            <CopyButton value={streamContent} label="Copy" />
-                          </div>
+                          <OutputActionBar
+                            compact
+                            value={streamContent}
+                            label={`${streamProto.toUpperCase()} stream #${streamIndex}`}
+                            onOpenTriageJob={onOpenTriageJob}
+                            triageFilename={`${streamProto}-stream-${streamIndex}.txt`}
+                            onSendTo={onSendTo}
+                          />
                         )}
                       </div>
 
@@ -1023,7 +1029,8 @@ export function PcapInspectorLab({
                     <UsbHidDecoderPanel
                       jobId={effectiveJobId}
                       relativePath={relativePathOverride}
-                      onSendTo={(tab, payload, label) => onSendTo(tab, payload, label)}
+                      onOpenTriageJob={onOpenTriageJob}
+                      onSendTo={onSendTo}
                     />
                   )}
                 </div>

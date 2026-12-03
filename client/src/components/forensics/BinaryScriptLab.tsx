@@ -6,15 +6,17 @@ import {
   Loader2,
   PackageOpen,
   RefreshCw,
-  Send,
   Sparkles,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import { fetchLocalApi, inspectBinaryFile, unpackUpxBinary } from '../../lib/apiClient';
 import { deobfuscateScript, type ScriptLanguage } from '../../lib/scriptDeobfuscator';
 import type {
   BinaryInspectResponse,
   SendToFileRef,
+  SendToPayload,
   SendToSubTab,
   TriageJob,
   TriageJobSummary,
@@ -24,8 +26,10 @@ import type {
 interface BinaryScriptLabProps {
   activeJob: TriageJob | null;
   jobs: TriageJobSummary[];
+  incomingPayload?: SendToPayload | null;
   incomingFileRef?: SendToFileRef;
   onOpenTriageJob: (job: TriageJob) => void;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -37,8 +41,10 @@ interface BinaryScriptLabProps {
 export function BinaryScriptLab({
   activeJob,
   jobs,
+  incomingPayload,
   incomingFileRef,
   onOpenTriageJob,
+  onJumpToTriage,
   onSendTo,
 }: BinaryScriptLabProps) {
   const [mode, setMode] = useState<'binary' | 'script'>('binary');
@@ -87,6 +93,11 @@ export function BinaryScriptLab({
       }
       return;
     }
+    if (incomingPayload?.targetTab === 'forensics' && incomingPayload.subTab === 'binary' && incomingPayload.payload && !incomingFileRef) {
+      setMode('script');
+      setScriptInput(incomingPayload.payload);
+      return;
+    }
     if (activeJob && activeJob.identity.domainTags.includes('binary')) {
       setSelectedJobId(activeJob.jobId);
       setRelativePathOverride(undefined);
@@ -98,7 +109,7 @@ export function BinaryScriptLab({
       setRelativePathOverride(undefined);
       setTargetName(activeJob.identity.sanitizedName);
     }
-  }, [incomingFileRef, activeJob, selectedJobId, runInspect]);
+  }, [incomingFileRef, incomingPayload, activeJob, selectedJobId, runInspect]);
 
   async function handleUnpackUpx() {
     if (!effectiveJobId) return;
@@ -214,9 +225,22 @@ export function BinaryScriptLab({
             </div>
 
             {!effectiveJobId && (
-              <div className="py-8 text-center text-xs text-muted">
-                Upload an ELF, PE/EXE, or <code className="font-mono text-ink">.pyc</code> file in Triage first.
-              </div>
+              <SubTabEmptyState
+                title="No Binary or Bytecode Selected"
+                description="Upload an ELF, PE/EXE, or .pyc file in Triage, or load an active job."
+                activeJob={activeJob}
+                onLoadActiveJob={
+                  activeJob
+                    ? () => {
+                        setSelectedJobId(activeJob.jobId);
+                        setRelativePathOverride(undefined);
+                        setTargetName(activeJob.identity.sanitizedName);
+                        void runInspect(activeJob.jobId, activeJob.inputRelativePath);
+                      }
+                    : undefined
+                }
+                onJumpToTriage={onJumpToTriage}
+              />
             )}
 
             {binData && (
@@ -396,28 +420,16 @@ export function BinaryScriptLab({
                       </span>
                     ))}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <CopyButton value={deobfuscated.output} label="Copy" />
-                    <button
-                      type="button"
-                      onClick={() => setScriptInput(deobfuscated.output)}
-                      className="rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-ink hover:border-accent/50"
-                    >
-                      Use Output as Input
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendTo('crypto', deobfuscated.output, 'Deobfuscated script', {
-                          subTab: 'onion',
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-accent"
-                    >
-                      <Send className="h-3 w-3" />
-                      Onion
-                    </button>
-                  </div>
+                  <OutputActionBar
+                    compact
+                    value={deobfuscated.output}
+                    label="Deobfuscated script"
+                    onUseAsInput={() => setScriptInput(deobfuscated.output)}
+                    useAsInputLabel="Use Output as Input"
+                    onOpenTriageJob={onOpenTriageJob}
+                    triageFilename="deobfuscated-script.txt"
+                    onSendTo={onSendTo}
+                  />
                 </div>
 
                 {deobfuscated.extractedHits.length > 0 && (

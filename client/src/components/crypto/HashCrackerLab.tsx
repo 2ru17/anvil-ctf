@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Hash, Loader2, Play, ShieldAlert, Square } from 'lucide-react';
-import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
 import {
   fetchJobWordlist,
   fetchMiniWordlist,
@@ -14,20 +14,32 @@ import {
 import type {
   HashCrackResponse,
   HealthResponse,
+  SendToFileRef,
   SendToPayload,
+  SendToSubTab,
   TriageJob,
+  WorkbenchTabId,
 } from '../../types/api';
 
 interface HashCrackerLabProps {
   activeJob: TriageJob | null;
   health: HealthResponse | null;
   incomingPayload: SendToPayload | null;
+  onOpenTriageJob?: (job: TriageJob) => void;
+  onSendTo?: (
+    targetTab: WorkbenchTabId,
+    payload: string,
+    label?: string,
+    options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+  ) => void;
 }
 
 export function HashCrackerLab({
   activeJob,
   health,
   incomingPayload,
+  onOpenTriageJob,
+  onSendTo,
 }: HashCrackerLabProps) {
   const uid = useId();
   const [hashInput, setHashInput] = useState('');
@@ -400,7 +412,15 @@ export function HashCrackerLab({
                       <span className="text-ink">{hit.plaintext}</span>
                       <span className="truncate text-[11px] text-muted">({hit.hash})</span>
                     </div>
-                    <CopyButton value={hit.plaintext} label="Copy Plaintext" />
+                    <OutputActionBar
+                      compact
+                      value={hit.plaintext}
+                      label="Cracked hash plaintext"
+                      copyLabel="Copy Plaintext"
+                      onOpenTriageJob={onOpenTriageJob}
+                      triageFilename="cracked-plaintext.txt"
+                      onSendTo={onSendTo}
+                    />
                   </div>
                 ))}
               </div>
@@ -420,7 +440,15 @@ export function HashCrackerLab({
                   Cracked via {backendResult.engine} ({backendResult.formatUsed}) in {backendResult.durationMs}ms:{' '}
                   <strong className="text-ink">{backendResult.plaintext}</strong>
                 </span>
-                <CopyButton value={backendResult.plaintext} label="Copy Plaintext" />
+                <OutputActionBar
+                  compact
+                  value={backendResult.plaintext}
+                  label="Cracked hash plaintext"
+                  copyLabel="Copy Plaintext"
+                  onOpenTriageJob={onOpenTriageJob}
+                  triageFilename="cracked-plaintext.txt"
+                  onSendTo={onSendTo}
+                />
               </div>
             ) : (
               <div className="rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

@@ -8,6 +8,7 @@ import type { SendToPayload } from '../types/api';
 
 interface CyberChefViewProps {
   searchOpen: boolean;
+  shortcutsOpen?: boolean;
   onShortcut: (event: KeyboardEvent) => void;
   installed: boolean;
   onRefreshHealth: () => void;
@@ -20,6 +21,7 @@ const MAX_CYBERCHEF_FILE_BYTES = 2 * 1024 * 1024;
 export function CyberChefView({
   installed,
   searchOpen,
+  shortcutsOpen = false,
   onShortcut,
   onRefreshHealth,
   healthLoading,
@@ -198,7 +200,7 @@ export function CyberChefView({
       <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
         <iframe
           key={iframeKey}
-          style={{ visibility: searchOpen ? 'hidden' : undefined }}
+          style={{ visibility: searchOpen || shortcutsOpen ? 'hidden' : undefined }}
           onLoad={event => {
             const doc = event.currentTarget.contentDocument;
             if (!doc) return;
@@ -209,7 +211,21 @@ export function CyberChefView({
               styleEl.id = 'anvil-cyberchef-fit';
               styleEl.textContent = `
                 html, body { max-width: 100%; overflow-x: hidden; }
-                #IO .title .btn-toolbar { flex-wrap: wrap; gap: 2px; }
+                #IO .title, #output .title, #input .title {
+                  height: auto !important;
+                  min-height: 36px;
+                  display: flex;
+                  flex-wrap: wrap;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 4px;
+                }
+                #IO .title .btn-toolbar {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 2px;
+                  margin-left: auto;
+                }
                 #bake-info { max-width: 100%; }
               `;
               doc.head?.appendChild(styleEl);
@@ -217,7 +233,7 @@ export function CyberChefView({
           }}
           src={iframeSrc}
           title="Offline CyberChef"
-          className="block h-full w-full min-w-[1024px] border-0 bg-canvas"
+          className="block h-full w-full min-w-[960px] border-0 bg-canvas"
         />
       </div>
     </div>

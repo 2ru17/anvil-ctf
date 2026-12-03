@@ -19,6 +19,7 @@ interface CommandPaletteProps {
   onOpenNote: (id: string, commandIndex?: number) => void;
   onToggleTerminal: () => void;
   onToggleScratchpad: () => void;
+  onOpenShortcuts: () => void;
   onRefreshHealth: () => void;
 }
 
@@ -33,7 +34,7 @@ interface PaletteItem {
 
 export function CommandPalette({
   open, onClose, jobs, tsharkInstalled, onSelectTab, onSelectJob, onOpenTool,
-  onOpenNote, onToggleTerminal, onToggleScratchpad, onRefreshHealth,
+  onOpenNote, onToggleTerminal, onToggleScratchpad, onOpenShortcuts, onRefreshHealth,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -93,6 +94,7 @@ export function CommandPalette({
       ...tools('web', [{ id: 'http', label: 'HTTP Repeater' }, { id: 'jwt', label: 'JWT Inspector' }]),
       { id: 'terminal', title: 'Toggle Terminal Drawer', group: 'Actions', action: onToggleTerminal },
       { id: 'handoff', title: 'Toggle Handoff Scratchpad', group: 'Actions', action: onToggleScratchpad },
+      { id: 'shortcuts', title: 'Keyboard Shortcuts (?)', group: 'Actions', action: onOpenShortcuts },
       { id: 'health', title: 'Re-probe Local CLI Tools', group: 'Actions', action: onRefreshHealth },
       ...jobs.map((job) => ({
         id: `job-${job.jobId}`, title: job.filename, group: 'Triage Jobs',
@@ -119,7 +121,7 @@ export function CommandPalette({
         })),
       ]),
     ];
-  }, [open, jobs, onOpenNote, onOpenTool, onRefreshHealth, onSelectJob, onSelectTab, onToggleScratchpad, onToggleTerminal]);
+  }, [open, jobs, onOpenNote, onOpenShortcuts, onOpenTool, onRefreshHealth, onSelectJob, onSelectTab, onToggleScratchpad, onToggleTerminal]);
 
   const results = items.filter((item) =>
     matchesSearch([item.title, item.detail, item.group, item.search].join(' '), term),

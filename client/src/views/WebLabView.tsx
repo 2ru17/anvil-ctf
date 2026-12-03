@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Globe, Key } from 'lucide-react';
 import { HttpRepeaterLab } from '../components/web/HttpRepeaterLab';
 import { JwtInspectorLab } from '../components/web/JwtInspectorLab';
+import { getRelevantSubTabs } from '../lib/triageAdvisor';
 import type {
   SendToFileRef,
   SendToPayload,
@@ -21,12 +22,38 @@ interface WebLabViewProps {
     label?: string,
     options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
   ) => void;
+  onOpenTriageJob?: (job: TriageJob) => void;
+  onRunCommandInTerminal?: (command: string) => void;
 }
 
 type WebSubTab = 'http' | 'jwt';
 
-export function WebLabView({ activeJob, jobs, incomingPayload, onSendTo }: WebLabViewProps) {
+const WEB_SUB_TABS: { id: WebSubTab; label: string; caption: string; icon: typeof Globe }[] = [
+  {
+    id: 'http',
+    label: 'HTTP Repeater',
+    caption: 'Send custom HTTP requests through the local Node backend and inspect headers, cookies, and response bodies.',
+    icon: Globe,
+  },
+  {
+    id: 'jwt',
+    label: 'JWT Inspector',
+    caption: 'Decode JWT header and payload claims, audit algorithm security, and crack HS256 secrets offline.',
+    icon: Key,
+  },
+];
+
+export function WebLabView({
+  activeJob,
+  jobs,
+  incomingPayload,
+  onSendTo,
+  onOpenTriageJob,
+  onRunCommandInTerminal,
+}: WebLabViewProps) {
   const [subTab, setSubTab] = useState<WebSubTab>('http');
+  const relevantSubTabs = useMemo(() => getRelevantSubTabs(activeJob), [activeJob]);
+  const activeTabSpec = WEB_SUB_TABS.find((t) => t.id === subTab) ?? WEB_SUB_TABS[0]!;
 
   useEffect(() => {
     if (incomingPayload?.targetTab !== 'web') return;
@@ -47,33 +74,48 @@ export function WebLabView({ activeJob, jobs, incomingPayload, onSendTo }: WebLa
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-2">
-        {[
-          { id: 'http' as const, label: 'HTTP Repeater', icon: Globe },
-          { id: 'jwt' as const, label: 'JWT Inspector', icon: Key },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubTab(tab.id)}
-              className={`tactical-transition inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
-                active
-                  ? 'border-accent/60 bg-subtle text-accent'
-                  : 'border-transparent text-muted hover:border-border hover:bg-canvas/60 hover:text-ink'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      <div className="space-y-1.5 rounded-lg border border-border bg-surface p-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {WEB_SUB_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            const matchesJob = relevantSubTabs.has(tab.id);
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                title={matchesJob ? 'Matches active triage job' : undefined}
+                onClick={() => setSubTab(tab.id)}
+                className={`tactical-transition inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
+                  active
+                    ? 'border-accent/60 bg-subtle text-accent'
+                    : matchesJob
+                      ? 'border-accent/30 bg-accent/5 text-ink hover:border-accent/50'
+                      : 'border-transparent text-muted hover:border-border hover:bg-canvas/60 hover:text-ink'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{tab.label}</span>
+                {matchesJob && (
+                  <span
+                    aria-label="Matches active job"
+                    className="h-1.5 w-1.5 rounded-full bg-accent"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <p className="px-1 text-[11px] text-muted">{activeTabSpec.caption}</p>
       </div>
 
       {subTab === 'http' && (
-        <HttpRepeaterLab incomingUrl={routedPayload} onSendTo={onSendTo} />
+        <HttpRepeaterLab
+          incomingUrl={routedPayload}
+          onSendTo={onSendTo}
+          onOpenTriageJob={onOpenTriageJob}
+          onRunCommandInTerminal={onRunCommandInTerminal}
+        />
       )}
 
       {subTab === 'jwt' && (
@@ -81,6 +123,8 @@ export function WebLabView({ activeJob, jobs, incomingPayload, onSendTo }: WebLa
           incomingJwt={routedPayload}
           activeJob={activeJob}
           jobs={jobs}
+          onSendTo={onSendTo}
+          onOpenTriageJob={onOpenTriageJob}
         />
       )}
     </div>

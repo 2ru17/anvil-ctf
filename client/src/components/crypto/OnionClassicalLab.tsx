@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Binary,
   ChevronDown,
   ChevronRight,
   Download,
@@ -8,10 +7,10 @@ import {
   KeyRound,
   Layers,
   Loader2,
-  Send,
   Sparkles,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
 import { fetchLocalApi, uploadBase64Triage } from '../../lib/apiClient';
 import {
   applyByteAdditiveShift,
@@ -81,6 +80,7 @@ export function OnionClassicalLab({
   const [expandedSteps, setExpandedSteps] = useState<Record<number, boolean>>({});
   const [triagingPayload, setTriagingPayload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoDecodeTsRef = useRef<number>(0);
 
   // XOR state
   const [xorRawInput, setXorRawInput] = useState('');
@@ -108,6 +108,10 @@ export function OnionClassicalLab({
     if (incomingPayload?.targetTab !== 'crypto') return;
     if (incomingPayload.subTab !== 'onion' && incomingPayload.subTab !== 'encoding') return;
 
+    const shouldAutoRun =
+      Boolean(incomingPayload.label?.startsWith('Auto-Decode')) &&
+      lastAutoDecodeTsRef.current !== incomingPayload.timestamp;
+
     if (incomingPayload.payload) {
       setOnionInput(incomingPayload.payload);
       setOnionFileBytes(null);
@@ -115,9 +119,38 @@ export function OnionClassicalLab({
       setAlphaInput(incomingPayload.payload);
       setClassicInput(incomingPayload.payload);
       setMode('onion');
+      if (shouldAutoRun) {
+        lastAutoDecodeTsRef.current = incomingPayload.timestamp;
+        setOnionError(null);
+        setOnionRunning(true);
+        void unwrapOnion(incomingPayload.payload, {
+          maxDepth,
+          runCipherSweep,
+          customCrib: sweepCrib,
+        })
+          .then((res) => {
+            setOnionResult(res);
+            setManualShiftOffset(0);
+            const nextExpanded: Record<number, boolean> = {};
+            if (res.steps.length > 0) {
+              const last = res.steps[res.steps.length - 1];
+              if (last) nextExpanded[last.depth] = true;
+            }
+            setExpandedSteps(nextExpanded);
+          })
+          .catch((err) => {
+            setOnionError(err instanceof Error ? err.message : 'Onion decode failed');
+          })
+          .finally(() => {
+            setOnionRunning(false);
+          });
+      }
     } else if (incomingPayload.fileRef) {
       const ref = incomingPayload.fileRef;
       setMode('onion');
+      if (shouldAutoRun) {
+        lastAutoDecodeTsRef.current = incomingPayload.timestamp;
+      }
       void fetchLocalApi(ref.downloadUrl)
         .then((res) => res.arrayBuffer())
         .then((buf) => {
@@ -127,12 +160,29 @@ export function OnionClassicalLab({
             bytes.subarray(0, 65_536),
           );
           setOnionInput(textSample);
+          if (shouldAutoRun) {
+            return unwrapOnion(bytes, {
+              maxDepth,
+              runCipherSweep,
+              customCrib: sweepCrib,
+            }).then((res) => {
+              setOnionResult(res);
+              setManualShiftOffset(0);
+              const nextExpanded: Record<number, boolean> = {};
+              if (res.steps.length > 0) {
+                const last = res.steps[res.steps.length - 1];
+                if (last) nextExpanded[last.depth] = true;
+              }
+              setExpandedSteps(nextExpanded);
+            });
+          }
+          return undefined;
         })
         .catch(() => {
           setOnionError('Failed to load routed artifact bytes');
         });
     }
-  }, [incomingPayload]);
+  }, [incomingPayload, maxDepth, runCipherSweep, sweepCrib]);
 
   async function runOnionUnwrap(overrideBytes?: Uint8Array) {
     setOnionError(null);
@@ -527,68 +577,52 @@ export function OnionClassicalLab({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {onionResult.finalIsText && (
-                      <CopyButton value={onionResult.finalText} label="Copy Text" />
-                    )}
-                    <CopyButton value={onionResult.finalHexPreview} label="Copy Hex" />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        useAsOnionInput(
-                          onionResult.finalIsText ? onionResult.finalText : onionResult.finalHexPreview,
-                        )
-                      }
-                      className="rounded border border-border bg-canvas px-2 py-1 text-[11px] text-ink hover:border-accent/50 hover:text-accent"
-                    >
-                      Use Output as Input
-                    </button>
-                    <button
-                      type="button"
-                      disabled={triagingPayload}
-                      onClick={() =>
-                        void sendPayloadToTriage(
-                          onionResult.finalBase64,
-                          onionResult.finalMagic
-                            ? `unwrapped.${onionResult.finalMagic.extension}`
-                            : 'unwrapped.txt',
-                        )
-                      }
-                      className="tactical-transition inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
-                    >
-                      <Send className="h-3 w-3" aria-hidden="true" />
-                      Send to Triage
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendTo(
-                          'cyberchef',
-                          onionResult.finalIsText ? onionResult.finalText : onionResult.finalBase64,
-                          'Onion unwrapped output',
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-1 text-[11px] text-muted hover:text-ink"
-                    >
-                      <Binary className="h-3 w-3" aria-hidden="true" />
-                      CyberChef
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadBase64Bytes(
-                          onionResult.finalBase64,
-                          onionResult.finalMagic
-                            ? `unwrapped.${onionResult.finalMagic.extension}`
-                            : 'unwrapped.bin',
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-1 text-[11px] text-ink hover:border-accent/50"
-                    >
-                      <Download className="h-3 w-3" aria-hidden="true" />
-                      Save
-                    </button>
-                  </div>
+                  <OutputActionBar
+                    value={onionResult.finalIsText ? onionResult.finalText : onionResult.finalHexPreview}
+                    copyLabel={onionResult.finalIsText ? 'Copy Text' : 'Copy Hex'}
+                    label="Onion unwrapped output"
+                    showAutoMagic={false}
+                    onUseAsInput={() =>
+                      useAsOnionInput(
+                        onionResult.finalIsText ? onionResult.finalText : onionResult.finalHexPreview,
+                      )
+                    }
+                    onSendToTriage={() =>
+                      void sendPayloadToTriage(
+                        onionResult.finalBase64,
+                        onionResult.finalMagic
+                          ? `unwrapped.${onionResult.finalMagic.extension}`
+                          : 'unwrapped.txt',
+                      )
+                    }
+                    cyberChefValue={
+                      onionResult.finalIsText ? onionResult.finalText : onionResult.finalBase64
+                    }
+                    onSendTo={onSendTo}
+                    extra={
+                      <>
+                        {onionResult.finalIsText && (
+                          <CopyButton value={onionResult.finalHexPreview} label="Copy Hex" />
+                        )}
+                        <button
+                          type="button"
+                          disabled={triagingPayload}
+                          onClick={() =>
+                            downloadBase64Bytes(
+                              onionResult.finalBase64,
+                              onionResult.finalMagic
+                                ? `unwrapped.${onionResult.finalMagic.extension}`
+                                : 'unwrapped.bin',
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink hover:border-accent/50"
+                        >
+                          <Download className="h-3 w-3" aria-hidden="true" />
+                          Save
+                        </button>
+                      </>
+                    }
+                  />
                 </div>
 
                 {onionResult.finalIsText ? (
@@ -654,37 +688,25 @@ export function OnionClassicalLab({
                               )}
                             </button>
 
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <CopyButton
-                                value={step.isText ? step.textPreview : step.hexPreview}
-                                label="Copy"
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  useAsOnionInput(step.isText ? step.textPreview : step.hexPreview)
-                                }
-                                className="rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
-                              >
-                                Use as Input
-                              </button>
-                              <button
-                                type="button"
-                                disabled={triagingPayload}
-                                onClick={() =>
-                                  void sendPayloadToTriage(
-                                    step.base64Payload,
-                                    step.magic
-                                      ? `layer-${step.depth}.${step.magic.extension}`
-                                      : `layer-${step.depth}.bin`,
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
-                              >
-                                <Send className="h-2.5 w-2.5" aria-hidden="true" />
-                                Triage
-                              </button>
-                            </div>
+                            <OutputActionBar
+                              compact
+                              value={step.isText ? step.textPreview : step.hexPreview}
+                              label={`Onion step #${step.depth}`}
+                              showAutoMagic={false}
+                              onUseAsInput={() =>
+                                useAsOnionInput(step.isText ? step.textPreview : step.hexPreview)
+                              }
+                              onSendToTriage={() =>
+                                void sendPayloadToTriage(
+                                  step.base64Payload,
+                                  step.magic
+                                    ? `layer-${step.depth}.${step.magic.extension}`
+                                    : `layer-${step.depth}.bin`,
+                                )
+                              }
+                              cyberChefValue={step.isText ? step.textPreview : step.base64Payload}
+                              onSendTo={onSendTo}
+                            />
                           </div>
 
                           {isOpen && (
@@ -712,23 +734,25 @@ export function OnionClassicalLab({
                         Shifts every byte of the final layer mod 256 ({Math.round(manualShiftPreview.printableRatio * 100)}% printable).
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setManualShiftOffset(0)}
-                        className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                      >
-                        Reset (0)
-                      </button>
-                      <CopyButton value={manualShiftPreview.text} label="Copy" />
-                      <button
-                        type="button"
-                        onClick={() => useAsOnionInput(manualShiftPreview.text)}
-                        className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent"
-                      >
-                        Use Output as Input
-                      </button>
-                    </div>
+                    <OutputActionBar
+                      compact
+                      value={manualShiftPreview.text}
+                      label="Manual byte shift"
+                      showAutoMagic={false}
+                      onUseAsInput={() => useAsOnionInput(manualShiftPreview.text)}
+                      onOpenTriageJob={onOpenTriageJob}
+                      triageFilename="shifted-output.txt"
+                      onSendTo={onSendTo}
+                      extra={
+                        <button
+                          type="button"
+                          onClick={() => setManualShiftOffset(0)}
+                          className="rounded border border-border bg-canvas px-2 py-0.5 text-[10px] text-muted hover:text-ink"
+                        >
+                          Reset (0)
+                        </button>
+                      }
+                    />
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-[11px] text-muted">-128</span>
@@ -784,16 +808,16 @@ export function OnionClassicalLab({
                           )}
                         </div>
                         <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <CopyButton value={cand.plaintext} label="Copy" />
-                          <button
-                            type="button"
-                            onClick={() => useAsOnionInput(cand.plaintext)}
-                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-accent"
-                          >
-                            Use as Input
-                          </button>
-                        </div>
+                        <OutputActionBar
+                          compact
+                          value={cand.plaintext}
+                          label={`${cand.method} candidate`}
+                          showAutoMagic={false}
+                          onUseAsInput={() => useAsOnionInput(cand.plaintext)}
+                          onOpenTriageJob={onOpenTriageJob}
+                          triageFilename="cipher-candidate.txt"
+                          onSendTo={onSendTo}
+                        />
                       </div>
                     ))}
                   </div>
@@ -905,26 +929,19 @@ export function OnionClassicalLab({
                           {cand.score.toFixed(1)}
                         </span>
                         <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <CopyButton value={cand.plaintext} label="Copy" />
-                          <button
-                            type="button"
-                            onClick={() => useAsClassicalInput(cand.plaintext)}
-                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
-                          >
-                            Use as Input
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOnionInput(cand.plaintext);
-                              setMode('onion');
-                            }}
-                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
-                          >
-                            Onion
-                          </button>
-                        </div>
+                        <OutputActionBar
+                          compact
+                          value={cand.plaintext}
+                          label={`XOR ${cand.keyHex}`}
+                          onUseAsInput={() => useAsClassicalInput(cand.plaintext)}
+                          onSendToAutoMagic={() => {
+                            setOnionInput(cand.plaintext);
+                            setMode('onion');
+                          }}
+                          onOpenTriageJob={onOpenTriageJob}
+                          triageFilename="xor-plaintext.txt"
+                          onSendTo={onSendTo}
+                        />
                       </div>
                     ),
                   )}
@@ -1020,17 +1037,21 @@ export function OnionClassicalLab({
                       </span>
                       <span className="text-muted">hex: {repeatingXorBreak.keyHex}</span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <CopyButton value={repeatingXorBreak.keyAscii} label="Key" />
-                      <CopyButton value={repeatingXorBreak.plaintext} label="Plaintext" />
-                      <button
-                        type="button"
-                        onClick={() => useAsClassicalInput(repeatingXorBreak.plaintext)}
-                        className="rounded border border-border bg-surface px-2 py-0.5 text-[10px] text-muted hover:text-accent"
-                      >
-                        Use as Input
-                      </button>
-                    </div>
+                    <OutputActionBar
+                      compact
+                      value={repeatingXorBreak.plaintext}
+                      label="Repeating XOR plaintext"
+                      copyLabel="Plaintext"
+                      onUseAsInput={() => useAsClassicalInput(repeatingXorBreak.plaintext)}
+                      onSendToAutoMagic={() => {
+                        setOnionInput(repeatingXorBreak.plaintext);
+                        setMode('onion');
+                      }}
+                      onOpenTriageJob={onOpenTriageJob}
+                      triageFilename="repeating-xor.txt"
+                      onSendTo={onSendTo}
+                      extra={<CopyButton value={repeatingXorBreak.keyAscii} label="Key" />}
+                    />
                   </div>
                   <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-surface p-2.5 font-mono text-xs text-ink">
                     {repeatingXorBreak.plaintext}
@@ -1103,9 +1124,15 @@ export function OnionClassicalLab({
                             </span>
                           )}
                         </div>
-                        <CopyButton
+                        <OutputActionBar
+                          compact
                           value={hit.fullDecryption ?? hit.keyFragmentAscii}
-                          label="Copy"
+                          label="XOR crib hit"
+                          onSendToAutoMagic={() => {
+                            setOnionInput(hit.fullDecryption ?? hit.keyFragmentAscii);
+                            setMode('onion');
+                          }}
+                          onSendTo={onSendTo}
                         />
                       </div>
                       {hit.fullDecryption && (
@@ -1159,14 +1186,17 @@ export function OnionClassicalLab({
                     >
                       <span className="w-16 shrink-0 text-accent">ROT{item.shift}</span>
                       <code className="min-w-0 flex-1 truncate text-ink">{item.plaintext}</code>
-                      <CopyButton value={item.plaintext} label="Copy" />
-                      <button
-                        type="button"
-                        onClick={() => useAsClassicalInput(item.plaintext)}
-                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
-                      >
-                        Use as Input
-                      </button>
+                      <OutputActionBar
+                        compact
+                        value={item.plaintext}
+                        label={`ROT${item.shift}`}
+                        onUseAsInput={() => useAsClassicalInput(item.plaintext)}
+                        onSendToAutoMagic={() => {
+                          setOnionInput(item.plaintext);
+                          setMode('onion');
+                        }}
+                        onSendTo={onSendTo}
+                      />
                     </div>
                   ))}
                 </div>
@@ -1218,9 +1248,19 @@ export function OnionClassicalLab({
 
               {vigManualOut && (
                 <div className="space-y-1 rounded border border-border bg-canvas p-2.5">
-                  <div className="flex items-center justify-between text-[11px] text-muted">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
                     <span>Manual Key Output</span>
-                    <CopyButton value={vigManualOut} label="Copy" />
+                    <OutputActionBar
+                      compact
+                      value={vigManualOut}
+                      label="Vigenere output"
+                      onUseAsInput={() => useAsClassicalInput(vigManualOut)}
+                      onSendToAutoMagic={() => {
+                        setOnionInput(vigManualOut);
+                        setMode('onion');
+                      }}
+                      onSendTo={onSendTo}
+                    />
                   </div>
                   <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-accent">
                     {vigManualOut}
@@ -1272,16 +1312,17 @@ export function OnionClassicalLab({
                         <span className="text-accent">
                           key=&quot;{sol.key}&quot; (len {sol.keyLength}, IoC {sol.ioc.toFixed(3)})
                         </span>
-                        <div className="flex items-center gap-1">
-                          <CopyButton value={sol.plaintext} label="Copy" />
-                          <button
-                            type="button"
-                            onClick={() => useAsClassicalInput(sol.plaintext)}
-                            className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
-                          >
-                            Use as Input
-                          </button>
-                        </div>
+                        <OutputActionBar
+                          compact
+                          value={sol.plaintext}
+                          label={`Vigenere key ${sol.key}`}
+                          onUseAsInput={() => useAsClassicalInput(sol.plaintext)}
+                          onSendToAutoMagic={() => {
+                            setOnionInput(sol.plaintext);
+                            setMode('onion');
+                          }}
+                          onSendTo={onSendTo}
+                        />
                       </div>
                       <div className="truncate text-[11px] text-ink">{sol.plaintext}</div>
                     </div>
@@ -1315,16 +1356,17 @@ export function OnionClassicalLab({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
                   Atbash Transform (A&lt;-&gt;Z)
                 </h3>
-                <div className="flex items-center gap-1.5">
-                  <CopyButton value={atbashOut} label="Copy" />
-                  <button
-                    type="button"
-                    onClick={() => useAsClassicalInput(atbashOut)}
-                    className="rounded border border-border bg-canvas px-2 py-0.5 text-[10px] text-muted hover:text-accent"
-                  >
-                    Use Output as Input
-                  </button>
-                </div>
+                <OutputActionBar
+                  compact
+                  value={atbashOut}
+                  label="Atbash output"
+                  onUseAsInput={() => useAsClassicalInput(atbashOut)}
+                  onSendToAutoMagic={() => {
+                    setOnionInput(atbashOut);
+                    setMode('onion');
+                  }}
+                  onSendTo={onSendTo}
+                />
               </div>
               <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-canvas p-2.5 font-mono text-xs text-accent">
                 {atbashOut}
@@ -1373,14 +1415,17 @@ export function OnionClassicalLab({
                     >
                       <span className="w-16 shrink-0 text-accent">{cand.rails} rails</span>
                       <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
-                      <CopyButton value={cand.plaintext} label="Copy" />
-                      <button
-                        type="button"
-                        onClick={() => useAsClassicalInput(cand.plaintext)}
-                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
-                      >
-                        Use as Input
-                      </button>
+                      <OutputActionBar
+                        compact
+                        value={cand.plaintext}
+                        label={`Rail Fence ${cand.rails}`}
+                        onUseAsInput={() => useAsClassicalInput(cand.plaintext)}
+                        onSendToAutoMagic={() => {
+                          setOnionInput(cand.plaintext);
+                          setMode('onion');
+                        }}
+                        onSendTo={onSendTo}
+                      />
                     </div>
                   ))}
                 </div>
@@ -1404,14 +1449,17 @@ export function OnionClassicalLab({
                         a={cand.a}, b={cand.b}
                       </span>
                       <code className="min-w-0 flex-1 truncate text-ink">{cand.plaintext}</code>
-                      <CopyButton value={cand.plaintext} label="Copy" />
-                      <button
-                        type="button"
-                        onClick={() => useAsClassicalInput(cand.plaintext)}
-                        className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
-                      >
-                        Use as Input
-                      </button>
+                      <OutputActionBar
+                        compact
+                        value={cand.plaintext}
+                        label={`Affine a=${cand.a}, b=${cand.b}`}
+                        onUseAsInput={() => useAsClassicalInput(cand.plaintext)}
+                        onSendToAutoMagic={() => {
+                          setOnionInput(cand.plaintext);
+                          setMode('onion');
+                        }}
+                        onSendTo={onSendTo}
+                      />
                     </div>
                   ))}
                 </div>

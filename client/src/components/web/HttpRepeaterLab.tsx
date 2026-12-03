@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
-  Binary,
   Globe,
   History,
   Loader2,
@@ -11,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
 import { sendWebRepeaterRequest } from '../../lib/apiClient';
 import { formatBytes } from '../../lib/clipboard';
 import type {
@@ -18,6 +18,7 @@ import type {
   HttpRepeaterResponse,
   SendToFileRef,
   SendToSubTab,
+  TriageJob,
   WorkbenchTabId,
 } from '../../types/api';
 
@@ -29,6 +30,8 @@ interface HttpRepeaterLabProps {
     label?: string,
     options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
   ) => void;
+  onOpenTriageJob?: (job: TriageJob) => void;
+  onRunCommandInTerminal?: (command: string) => void;
 }
 
 interface RequestHistoryEntry {
@@ -59,7 +62,12 @@ function statusBadgeStyle(status: number): string {
   return 'border-red-500/40 bg-red-500/15 text-red-300';
 }
 
-export function HttpRepeaterLab({ incomingUrl, onSendTo }: HttpRepeaterLabProps) {
+export function HttpRepeaterLab({
+  incomingUrl,
+  onSendTo,
+  onOpenTriageJob,
+  onRunCommandInTerminal,
+}: HttpRepeaterLabProps) {
   const [method, setMethod] = useState<string>('GET');
   const [url, setUrl] = useState<string>('http://127.0.0.1:8080/');
   const [headers, setHeaders] = useState<HttpRepeaterHeader[]>([
@@ -373,12 +381,20 @@ export function HttpRepeaterLab({ incomingUrl, onSendTo }: HttpRepeaterLabProps)
           </div>
         </form>
 
-        <div className="flex items-center justify-between gap-2 rounded border border-border bg-canvas px-3 py-1.5">
-          <div className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-canvas px-3 py-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-[11px] text-muted">
             <Terminal className="h-3.5 w-3.5 shrink-0 text-accent" />
             <code className="truncate">{curlCommand}</code>
           </div>
-          <CopyButton value={curlCommand} label="curl" />
+          <OutputActionBar
+            compact
+            value={curlCommand}
+            copyLabel="curl"
+            showAutoMagic={false}
+            showCyberChef={false}
+            onRunInTerminal={onRunCommandInTerminal}
+            terminalCommand={curlCommand}
+          />
         </div>
 
         {reqError && (
@@ -454,42 +470,29 @@ export function HttpRepeaterLab({ incomingUrl, onSendTo }: HttpRepeaterLabProps)
                 <div className="truncate font-mono text-[11px] text-muted">
                   URL: <span className="text-ink">{response.url}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {!response.isBinary && (
-                    <button
-                      type="button"
-                      onClick={() => setPrettyJson((p) => !p)}
-                      className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
-                        prettyJson
-                          ? 'border-accent/50 bg-accent/15 text-accent'
-                          : 'border-border bg-canvas text-muted'
-                      }`}
-                    >
-                      Pretty JSON
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onSendTo('cyberchef', formattedBody, 'HTTP Response')}
-                    className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                  >
-                    <Binary className="h-3 w-3" />
-                    CyberChef
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSendTo('crypto', formattedBody, 'HTTP Response', {
-                        subTab: 'signatures',
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                  >
-                    <Send className="h-3 w-3" />
-                    Crypto
-                  </button>
-                  <CopyButton value={formattedBody} label="Copy" />
-                </div>
+                <OutputActionBar
+                  compact
+                  value={formattedBody}
+                  label="HTTP Response"
+                  onOpenTriageJob={onOpenTriageJob}
+                  triageFilename="http-response.txt"
+                  onSendTo={onSendTo}
+                  extra={
+                    !response.isBinary ? (
+                      <button
+                        type="button"
+                        onClick={() => setPrettyJson((p) => !p)}
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
+                          prettyJson
+                            ? 'border-accent/50 bg-accent/15 text-accent'
+                            : 'border-border bg-canvas text-muted'
+                        }`}
+                      >
+                        Pretty JSON
+                      </button>
+                    ) : undefined
+                  }
+                />
               </div>
               <pre className="max-h-96 overflow-auto rounded border border-border bg-canvas p-3 font-mono text-xs leading-relaxed text-ink">
                 {formattedBody || '(empty response body)'}

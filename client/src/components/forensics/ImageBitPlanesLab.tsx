@@ -1,7 +1,6 @@
 import { loadArtifactImage } from '../../lib/artifacts';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Binary,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -10,7 +9,8 @@ import {
   Send,
   ZoomIn,
 } from 'lucide-react';
-import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 import { buildJobFileRef } from '../../lib/apiClient';
 import { bytesToHex } from '../../lib/encoding';
 import type {
@@ -23,6 +23,7 @@ import type {
 interface ImageBitPlanesLabProps {
   activeJob: TriageJob | null;
   incomingFileRef?: SendToFileRef;
+  onJumpToTriage?: () => void;
   onSendTo: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -57,11 +58,12 @@ const PLANE_MODES: { id: PlaneMode; label: string; usesBit: boolean }[] = [
 export function ImageBitPlanesLab({
   activeJob,
   incomingFileRef,
+  onJumpToTriage,
   onSendTo,
 }: ImageBitPlanesLabProps) {
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   const [localName, setLocalName] = useState<string | null>(null);
-  const [sourcePreference, setSourcePreference] = useState<'auto' | 'local' | 'incoming'>('auto');
+  const [sourcePreference, setSourcePreference] = useState<'auto' | 'local' | 'incoming' | 'job'>('auto');
   const [mode, setMode] = useState<PlaneMode>('full-color');
   const [bitIndex, setBitIndex] = useState<number>(0);
   const [zoomActual, setZoomActual] = useState(false);
@@ -95,7 +97,7 @@ export function ImageBitPlanesLab({
   }, [localUrl]);
 
   const activeJobImageUrl =
-    activeJob && activeJob.identity.domainTags.includes('image')
+    activeJob && (activeJob.identity.domainTags.includes('image') || sourcePreference === 'job')
       ? buildJobFileRef(activeJob.jobId, activeJob.inputRelativePath, activeJob.identity.sanitizedName)
           .inlineUrl
       : null;
@@ -108,6 +110,9 @@ export function ImageBitPlanesLab({
   } else if (sourcePreference === 'incoming' && incomingFileRef) {
     activeSourceUrl = incomingFileRef.inlineUrl;
     activeSourceName = incomingFileRef.name;
+  } else if (sourcePreference === 'job' && activeJobImageUrl && activeJob) {
+    activeSourceUrl = activeJobImageUrl;
+    activeSourceName = activeJob.identity.sanitizedName;
   } else if (incomingFileRef) {
     activeSourceUrl = incomingFileRef.inlineUrl;
     activeSourceName = incomingFileRef.name;
@@ -362,16 +367,16 @@ export function ImageBitPlanesLab({
         </div>
 
         {!activeSourceUrl ? (
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              handleLocalFile(e.dataTransfer.files?.[0]);
-            }}
-            className="rounded border border-dashed border-border bg-canvas/50 py-10 text-center text-xs text-muted"
-          >
-            Drop an image here, click <strong className="text-ink">Load Image</strong>, or send an image from the <strong className="text-ink">Triage</strong> tab.
-          </div>
+          <SubTabEmptyState
+            title="No Image Loaded in Bit-Plane Lab"
+            description="Drop a PNG, BMP, or JPEG image here, load the active triage job, or return to Triage."
+            activeJob={activeJob}
+            onLoadActiveJob={activeJob ? () => setSourcePreference('job') : undefined}
+            onSelectLocalFile={() => fileInputRef.current?.click()}
+            onDropFile={handleLocalFile}
+            onJumpToTriage={onJumpToTriage}
+            loadLocalLabel="Load Image"
+          />
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -536,19 +541,15 @@ export function ImageBitPlanesLab({
           {(extractedAscii || extractedHex) && (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               <div className="rounded border border-border bg-canvas p-2.5 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-muted">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
                   <span>ASCII Preview</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onSendTo('cyberchef', extractedAscii, 'LSB ASCII')}
-                      className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-ink"
-                    >
-                      <Binary className="h-2.5 w-2.5" />
-                      CyberChef
-                    </button>
-                    <CopyButton value={extractedAscii} label="ASCII" />
-                  </div>
+                  <OutputActionBar
+                    compact
+                    value={extractedAscii}
+                    label="LSB ASCII"
+                    copyLabel="ASCII"
+                    onSendTo={onSendTo}
+                  />
                 </div>
                 <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-ink">
                   {extractedAscii}
@@ -556,21 +557,27 @@ export function ImageBitPlanesLab({
               </div>
 
               <div className="rounded border border-border bg-canvas p-2.5 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-muted">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
                   <span>Raw Hex Bytes</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendTo('crypto', extractedHex, 'LSB Hex', { subTab: 'signatures' })
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-ink"
-                    >
-                      <Send className="h-2.5 w-2.5" />
-                      Sig Radar
-                    </button>
-                    <CopyButton value={extractedHex} label="Hex" />
-                  </div>
+                  <OutputActionBar
+                    compact
+                    value={extractedHex}
+                    label="LSB Hex"
+                    copyLabel="Hex"
+                    onSendTo={onSendTo}
+                    extra={
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSendTo('crypto', extractedHex, 'LSB Hex', { subTab: 'signatures' })
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-ink"
+                      >
+                        <Send className="h-2.5 w-2.5" aria-hidden="true" />
+                        Sig Radar
+                      </button>
+                    }
+                  />
                 </div>
                 <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-accent">
                   {extractedHex}

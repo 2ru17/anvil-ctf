@@ -19,10 +19,13 @@ import {
 } from '../../lib/fft';
 import type { SendToFileRef, SendToSubTab, TriageJob, WorkbenchTabId } from '../../types/api';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
+import { SubTabEmptyState } from '../SubTabEmptyState';
 
 interface AudioStegoLabProps {
   activeJob: TriageJob | null;
   incomingFileRef?: SendToFileRef;
+  onJumpToTriage?: () => void;
   onSendTo?: (
     targetTab: WorkbenchTabId,
     payload: string,
@@ -40,7 +43,12 @@ function formatDuration(sec: number): string {
   return `${mins}:${rem.toFixed(1).padStart(4, '0')}`;
 }
 
-export function AudioStegoLab({ activeJob, incomingFileRef, onSendTo }: AudioStegoLabProps) {
+export function AudioStegoLab({
+  activeJob,
+  incomingFileRef,
+  onJumpToTriage,
+  onSendTo,
+}: AudioStegoLabProps) {
   const [audioName, setAudioName] = useState<string>('');
   const [originalBuffer, setOriginalBuffer] = useState<AudioBuffer | null>(null);
   const [loading, setLoading] = useState(false);
@@ -525,17 +533,36 @@ export function AudioStegoLab({ activeJob, incomingFileRef, onSendTo }: AudioSte
         )}
 
         {!loading && !activeBuffer && (
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              handleLocalFile(e.dataTransfer.files?.[0]);
-            }}
-            className="rounded border border-dashed border-border bg-canvas/50 py-10 text-center text-xs text-muted"
-          >
-            Drop a <code className="font-mono text-ink">.wav</code>, <code className="font-mono text-ink">.mp3</code>, or{' '}
-            <code className="font-mono text-ink">.ogg</code> file here, or send an audio artifact from Triage.
-          </div>
+          <SubTabEmptyState
+            title="No Audio File Loaded"
+            description="Drop a WAV, MP3, OGG, or FLAC file here, load the active triage job, or return to Triage."
+            activeJob={activeJob}
+            onLoadActiveJob={
+              activeJob
+                ? () => {
+                    const ref = buildJobFileRef(
+                      activeJob.jobId,
+                      activeJob.inputRelativePath,
+                      activeJob.identity.sanitizedName,
+                    );
+                    lastLoadedSourceKeyRef.current = `manual:${activeJob.jobId}:${Date.now()}`;
+                    void fetchLocalApi(ref.downloadUrl)
+                      .then((res) => {
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        return res.arrayBuffer();
+                      })
+                      .then((buf) => decodeAudioBytes(buf, ref.name))
+                      .catch((err) =>
+                        setErrorMsg(err instanceof Error ? err.message : 'Failed to load audio'),
+                      );
+                  }
+                : undefined
+            }
+            onSelectLocalFile={() => fileInputRef.current?.click()}
+            onDropFile={handleLocalFile}
+            onJumpToTriage={onJumpToTriage}
+            loadLocalLabel="Load Audio"
+          />
         )}
 
         {activeBuffer && (
@@ -780,20 +807,12 @@ export function AudioStegoLab({ activeJob, incomingFileRef, onSendTo }: AudioSte
                       </div>
                     </div>
                     {dtmfResult.sequence && (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {onSendTo && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSendTo('cyberchef', dtmfResult.sequence, 'DTMF sequence')
-                            }
-                            className="rounded border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted hover:text-ink"
-                          >
-                            CyberChef
-                          </button>
-                        )}
-                        <CopyButton value={dtmfResult.sequence} label="Copy" />
-                      </div>
+                      <OutputActionBar
+                        compact
+                        value={dtmfResult.sequence}
+                        label="DTMF sequence"
+                        onSendTo={onSendTo}
+                      />
                     )}
                   </div>
 
@@ -908,20 +927,12 @@ export function AudioStegoLab({ activeJob, incomingFileRef, onSendTo }: AudioSte
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] uppercase text-muted">Decoded ASCII Text</span>
                         {morseResult.text && (
-                          <div className="flex items-center gap-1.5">
-                            {onSendTo && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onSendTo('cyberchef', morseResult.text, 'Decoded Morse text')
-                                }
-                                className="rounded border border-border bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted hover:text-ink"
-                              >
-                                CyberChef
-                              </button>
-                            )}
-                            <CopyButton value={morseResult.text} label="Copy" />
-                          </div>
+                          <OutputActionBar
+                            compact
+                            value={morseResult.text}
+                            label="Decoded Morse text"
+                            onSendTo={onSendTo}
+                          />
                         )}
                       </div>
                       <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-sm font-semibold text-accent">

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Binary,
   Download,
   Eraser,
   Keyboard,
@@ -12,18 +11,31 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { decodePcapUsbHid } from '../../lib/apiClient';
-import type { UsbHidResponse, WorkbenchTabId } from '../../types/api';
-import { CopyButton } from '../CopyButton';
+import type {
+  SendToFileRef,
+  SendToSubTab,
+  TriageJob,
+  UsbHidResponse,
+  WorkbenchTabId,
+} from '../../types/api';
+import { OutputActionBar } from '../OutputActionBar';
 
 interface UsbHidDecoderPanelProps {
   jobId: string;
   relativePath?: string;
-  onSendTo: (targetTab: WorkbenchTabId, payload: string, label?: string) => void;
+  onOpenTriageJob?: (job: TriageJob) => void;
+  onSendTo: (
+    targetTab: WorkbenchTabId,
+    payload: string,
+    label?: string,
+    options?: { subTab?: SendToSubTab; fileRef?: SendToFileRef },
+  ) => void;
 }
 
 export function UsbHidDecoderPanel({
   jobId,
   relativePath,
+  onOpenTriageJob,
   onSendTo,
 }: UsbHidDecoderPanelProps) {
   const [loading, setLoading] = useState(false);
@@ -311,26 +323,14 @@ export function UsbHidDecoderPanel({
                   Raw tokens
                 </label>
                 {(showRawKeys ? data.keyboard.rawText : data.keyboard.text) && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendTo(
-                          'cyberchef',
-                          showRawKeys ? data.keyboard.rawText : data.keyboard.text,
-                          'USB HID keystrokes',
-                        )
-                      }
-                      className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-muted hover:text-ink"
-                    >
-                      <Binary className="h-3 w-3" />
-                      CyberChef
-                    </button>
-                    <CopyButton
-                      value={showRawKeys ? data.keyboard.rawText : data.keyboard.text}
-                      label="Copy"
-                    />
-                  </>
+                  <OutputActionBar
+                    compact
+                    value={showRawKeys ? data.keyboard.rawText : data.keyboard.text}
+                    label="USB HID keystrokes"
+                    onOpenTriageJob={onOpenTriageJob}
+                    triageFilename="usb-hid-keystrokes.txt"
+                    onSendTo={onSendTo}
+                  />
                 )}
               </div>
             </div>

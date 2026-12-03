@@ -5,10 +5,10 @@ import {
   KeyRound,
   Loader2,
   Play,
-  Send,
   ShieldAlert,
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
+import { OutputActionBar } from '../OutputActionBar';
 import { runRsaAttack, uploadBase64Triage } from '../../lib/apiClient';
 import { utf8ToBase64 } from '../../lib/encoding';
 import type {
@@ -382,29 +382,13 @@ export function RsaLab({ health, onOpenTriageJob, onSendTo }: RsaLabProps) {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <CopyButton value={result.plaintext.utf8Preview} label="Copy UTF-8" />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSendTo('crypto', result.plaintext?.utf8Preview ?? '', 'RSA plaintext', {
-                        subTab: 'onion',
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-1 text-[11px] text-ink hover:border-accent/50"
-                  >
-                    <Send className="h-3 w-3" aria-hidden="true" />
-                    Onion Decoder
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSendPlaintextToTriage()}
-                    className="inline-flex items-center gap-1 rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25"
-                  >
-                    <Send className="h-3 w-3" aria-hidden="true" />
-                    Send to Triage
-                  </button>
-                </div>
+                <OutputActionBar
+                  value={result.plaintext.utf8Preview}
+                  label="RSA plaintext"
+                  copyLabel="Copy UTF-8"
+                  onSendTo={onSendTo}
+                  onSendToTriage={() => void handleSendPlaintextToTriage()}
+                />
               </div>
 
               {result.detail && (
