@@ -1,7 +1,10 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Database,
+  FileText,
+  FileUp,
   Flag,
   Loader2,
   Play,
@@ -11,11 +14,16 @@ import {
 } from 'lucide-react';
 import { CopyButton } from '../CopyButton';
 import {
+  fetchLocalApi,
   fetchSqliteSchema,
   runSqliteQuery,
   searchSqliteDb,
 } from '../../lib/apiClient';
 import { formatBytes } from '../../lib/clipboard';
+import {
+  analyzeLogs,
+  type LogAnomalyKind,
+} from '../../lib/logAnalyzer';
 import type {
   HealthResponse,
   SendToFileRef,
@@ -44,6 +52,18 @@ interface DbLogsInspectorLabProps {
   ) => void;
 }
 
+const ANOMALY_LABELS: Record<LogAnomalyKind, string> = {
+  sqli: 'SQLi',
+  lfi: 'LFI / Traversal',
+  ssti: 'SSTI',
+  cmdi: 'Cmd Injection',
+  xss: 'XSS',
+  base64_payload: 'Base64 Payload',
+  status_spike: '401/403 Spike',
+  auth_bruteforce: 'Auth Brute-Force',
+  flag_hit: 'Flag Hit',
+};
+
 function isLikelySqliteJob(j: TriageJobSummary): boolean {
   const name = j.filename.toLowerCase();
   return (
@@ -53,6 +73,15 @@ function isLikelySqliteJob(j: TriageJobSummary): boolean {
     name.endsWith('.sqlite') ||
     name.endsWith('.sqlite3') ||
     name.endsWith('.db')
+  );
+}
+
+function isLikelyLogJob(j: TriageJobSummary): boolean {
+  const name = j.filename.toLowerCase();
+  return (
+    name.endsWith('.log') ||
+    name.endsWith('.txt') ||
+    j.domainTags.includes('text')
   );
 }
 
@@ -68,10 +97,14 @@ export function DbLogsInspectorLab({
   activeJob,
   jobs,
   health,
+  incomingPayload,
   incomingFileRef,
   onSendTo,
 }: DbLogsInspectorLabProps) {
   const uid = useId();
+  const [subMode, setSubMode] = useState<'sqlite' | 'logs'>('sqlite');
+
+  // SQLite state
   const [selectedSqliteJobId, setSelectedSqliteJobId] = useState('');
   const [sqliteRelPath, setSqliteRelPath] = useState<string | undefined>(undefined);
   const [sqliteTargetLabel, setSqliteTargetLabel] = useState('');
@@ -89,17 +122,50 @@ export function DbLogsInspectorLab({
   const [sqliteError, setSqliteError] = useState<string | null>(null);
   const [showFreelist, setShowFreelist] = useState(false);
 
+  // Log Analyzer state
+  const [rawLogText, setRawLogText] = useState('');
+  const [logSourceName, setLogSourceName] = useState('');
+  const [selectedLogJobId, setSelectedLogJobId] = useState('');
+  const [logLoading, setLogLoading] = useState(false);
+  const [logError, setLogError] = useState<string | null>(null);
+  const [logFilterQuery, setLogFilterQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [ipFilter, setIpFilter] = useState<string>('');
+  const [uaFilter, setUaFilter] = useState<string>('');
+  const [anomalyFilter, setAnomalyFilter] = useState<'all' | 'any' | LogAnomalyKind>('all');
+  const [logPage, setLogPage] = useState(0);
+  const logFileRef = useRef<HTMLInputElement | null>(null);
+
   const pythonTool = health?.tools.find((t) => t.name === 'python3');
   const pythonMissing = pythonTool ? !pythonTool.installed : false;
+
   const sqliteJobs = useMemo(() => jobs.filter(isLikelySqliteJob), [jobs]);
+  const logJobs = useMemo(() => jobs.filter(isLikelyLogJob), [jobs]);
 
   useEffect(() => {
     if (incomingFileRef) {
-      setSelectedSqliteJobId(incomingFileRef.jobId);
-      setSqliteRelPath(incomingFileRef.relativePath);
-      setSqliteTargetLabel(incomingFileRef.name);
+      const lowerName = incomingFileRef.name.toLowerCase();
+      if (lowerName.endsWith('.log') || lowerName.endsWith('.txt')) {
+        setSubMode('logs');
+        setSelectedLogJobId(incomingFileRef.jobId);
+        void loadLogFromUrl(incomingFileRef.downloadUrl, incomingFileRef.name);
+      } else {
+        setSubMode('sqlite');
+        setSelectedSqliteJobId(incomingFileRef.jobId);
+        setSqliteRelPath(incomingFileRef.relativePath);
+        setSqliteTargetLabel(incomingFileRef.name);
+      }
+      return;
     }
-  }, [incomingFileRef]);
+
+    if (incomingPayload?.targetTab === 'forensics' && incomingPayload.subTab === 'db-logs') {
+      if (incomingPayload.payload && !incomingPayload.fileRef) {
+        setSubMode('logs');
+        setRawLogText(incomingPayload.payload);
+        setLogSourceName(incomingPayload.label ?? 'Routed payload');
+      }
+    }
+  }, [incomingFileRef, incomingPayload]);
 
   useEffect(() => {
     if (!selectedSqliteJobId) {
@@ -117,12 +183,42 @@ export function DbLogsInspectorLab({
         setSqliteTargetLabel(activeJob.identity.sanitizedName);
       }
     }
-  }, [activeJob, sqliteJobs, selectedSqliteJobId]);
+
+    if (!selectedLogJobId) {
+      if (activeJob && (activeJob.identity.domainTags.includes('text') || /\.(log|txt)$/i.test(activeJob.identity.sanitizedName))) {
+        setSelectedLogJobId(activeJob.jobId);
+      } else if (logJobs[0]) {
+        setSelectedLogJobId(logJobs[0].jobId);
+      } else if (activeJob) {
+        setSelectedLogJobId(activeJob.jobId);
+      }
+    }
+  }, [activeJob, sqliteJobs, logJobs, selectedSqliteJobId, selectedLogJobId]);
+
+  // Auto-switch tab when activeJob changes to SQLite or log if user hasn't typed logs
+  useEffect(() => {
+    if (!activeJob || incomingFileRef) return;
+    const name = activeJob.identity.sanitizedName.toLowerCase();
+    if (
+      activeJob.identity.domainTags.includes('sqlite') ||
+      name.endsWith('.sqlite') ||
+      name.endsWith('.sqlite3') ||
+      name.endsWith('.db')
+    ) {
+      setSubMode('sqlite');
+      setSelectedSqliteJobId(activeJob.jobId);
+      setSqliteRelPath(undefined);
+      setSqliteTargetLabel(activeJob.identity.sanitizedName);
+    } else if ((name.endsWith('.log') || name.endsWith('.txt')) && !rawLogText) {
+      setSubMode('logs');
+      setSelectedLogJobId(activeJob.jobId);
+    }
+  }, [activeJob, incomingFileRef, rawLogText]);
 
   const effectiveSqliteJobId = selectedSqliteJobId || activeJob?.jobId || '';
 
   useEffect(() => {
-    if (!effectiveSqliteJobId) return;
+    if (subMode !== 'sqlite' || !effectiveSqliteJobId) return;
     const jobMeta = jobs.find((j) => j.jobId === effectiveSqliteJobId);
     const shouldAutoProbe = Boolean(
       sqliteRelPath || (jobMeta && isLikelySqliteJob(jobMeta)),
@@ -174,7 +270,7 @@ export function DbLogsInspectorLab({
     return () => {
       cancelled = true;
     };
-  }, [effectiveSqliteJobId, sqliteRelPath, jobs, rowCap]);
+  }, [subMode, effectiveSqliteJobId, sqliteRelPath, jobs, rowCap]);
 
   async function handleSelectTable(tableName: string) {
     if (!effectiveSqliteJobId) return;
@@ -238,6 +334,83 @@ export function DbLogsInspectorLab({
     }
   }
 
+  async function loadLogFromUrl(url: string, label: string) {
+    setLogLoading(true);
+    setLogError(null);
+    try {
+      const res = await fetchLocalApi(url);
+      if (!res.ok) throw new Error(`Failed to fetch log artifact (${res.status})`);
+      const text = await res.text();
+      setRawLogText(text);
+      setLogSourceName(label);
+      setLogPage(0);
+    } catch (err) {
+      setLogError(err instanceof Error ? err.message : 'Failed to load log file');
+    } finally {
+      setLogLoading(false);
+    }
+  }
+
+  async function handleLoadSelectedLogJob() {
+    const jobId = selectedLogJobId || activeJob?.jobId;
+    if (!jobId) return;
+    const summary = jobs.find((j) => j.jobId === jobId);
+    const filename = summary?.filename ?? activeJob?.identity.sanitizedName ?? 'artifact.log';
+    const relPath =
+      activeJob?.jobId === jobId ? activeJob.inputRelativePath : `input/${filename}`;
+    const encoded = relPath.split('/').map(encodeURIComponent).join('/');
+    await loadLogFromUrl(`/api/triage/${encodeURIComponent(jobId)}/files/${encoded}`, filename);
+  }
+
+  async function handleLogFileUpload(file: File | undefined) {
+    if (!file) return;
+    setLogError(null);
+    const text = await file.text();
+    setRawLogText(text);
+    setLogSourceName(file.name);
+    setLogPage(0);
+  }
+
+  const logAnalysis = useMemo(() => {
+    if (!rawLogText.trim()) return null;
+    return analyzeLogs(rawLogText);
+  }, [rawLogText]);
+
+  const filteredLogEntries = useMemo(() => {
+    if (!logAnalysis) return [];
+    const q = logFilterQuery.trim().toLowerCase();
+    return logAnalysis.entries.filter((entry) => {
+      if (statusFilter !== 'all') {
+        if (entry.status === null) return false;
+        if (statusFilter.endsWith('xx')) {
+          const prefix = Number.parseInt(statusFilter[0] ?? '0', 10);
+          if (Math.floor(entry.status / 100) !== prefix) return false;
+        } else if (String(entry.status) !== statusFilter) {
+          return false;
+        }
+      }
+      if (ipFilter && entry.ip !== ipFilter) return false;
+      if (uaFilter && entry.userAgent !== uaFilter) return false;
+      if (anomalyFilter === 'any' && entry.anomalies.length === 0) return false;
+      if (
+        anomalyFilter !== 'all' &&
+        anomalyFilter !== 'any' &&
+        !entry.anomalies.includes(anomalyFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${entry.rawLine} ${entry.decodedBase64Hits.map((h) => h.decoded).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [logAnalysis, statusFilter, ipFilter, uaFilter, anomalyFilter, logFilterQuery]);
+
+  const pageSize = 100;
+  const totalPages = Math.max(1, Math.ceil(filteredLogEntries.length / pageSize));
+  const pagedLogEntries = filteredLogEntries.slice(logPage * pageSize, (logPage + 1) * pageSize);
+
   const selectedTableObj = useMemo(
     () => schema?.tables.find((t) => t.name === selectedTable) ?? null,
     [schema, selectedTable],
@@ -246,15 +419,44 @@ export function DbLogsInspectorLab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2">
-        <div className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-accent">
-          <Database className="h-3.5 w-3.5" aria-hidden="true" />
-          SQLite Inspector (Read-Only)
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Database and log tools">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subMode === 'sqlite'}
+            onClick={() => setSubMode('sqlite')}
+            className={`tactical-transition inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium ${
+              subMode === 'sqlite'
+                ? 'border-accent/60 bg-subtle text-accent'
+                : 'border-transparent text-muted hover:border-border hover:text-ink'
+            }`}
+          >
+            <Database className="h-3.5 w-3.5" aria-hidden="true" />
+            SQLite Inspector (Read-Only)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subMode === 'logs'}
+            onClick={() => setSubMode('logs')}
+            className={`tactical-transition inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium ${
+              subMode === 'logs'
+                ? 'border-accent/60 bg-subtle text-accent'
+                : 'border-transparent text-muted hover:border-border hover:text-ink'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            Access &amp; Auth Log Analyzer
+          </button>
         </div>
+
         <span className="inline-flex items-center gap-1 px-2 font-mono text-[10px] text-accent">
           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-          mode=ro + query_only
+          {subMode === 'sqlite' ? 'mode=ro + query_only' : 'client-side log parser'}
         </span>
       </div>
+
+      {subMode === 'sqlite' && (
         <div className="space-y-4">
           <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
@@ -661,6 +863,458 @@ export function DbLogsInspectorLab({
             )}
           </div>
         </div>
+      )}
+
+      {subMode === 'logs' && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-ink">
+                  Access &amp; Auth Log Forensics Analyzer
+                </h2>
+                <p className="text-xs text-muted">
+                  Parses Nginx/Apache Combined/Common logs and Linux auth/syslog files with instant IP, status, User-Agent, and attack-pattern filters.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={logFileRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleLogFileUpload(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => logFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded border border-border bg-canvas px-2.5 py-1 text-xs text-ink hover:border-accent/50"
+                >
+                  <FileUp className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  Load Log File
+                </button>
+                {jobs.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <label htmlFor={`${uid}-log-job`} className="sr-only">
+                      Job log file
+                    </label>
+                    <select
+                      id={`${uid}-log-job`}
+                      value={selectedLogJobId}
+                      onChange={(e) => setSelectedLogJobId(e.target.value)}
+                      className="max-w-[200px] rounded border border-border bg-canvas px-2 py-1 font-mono text-xs text-ink"
+                    >
+                      {jobs.map((j) => (
+                        <option key={j.jobId} value={j.jobId}>
+                          {j.filename} ({j.jobId.slice(0, 8)})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={logLoading}
+                      onClick={() => void handleLoadSelectedLogJob()}
+                      className="rounded border border-accent/50 bg-accent/15 px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
+                    >
+                      {logLoading ? 'Loading...' : 'Load Job'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+                <label htmlFor={`${uid}-log-paste`}>
+                  Raw Log Buffer {logSourceName ? `(${logSourceName})` : ''}
+                </label>
+                {rawLogText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRawLogText('');
+                      setLogSourceName('');
+                    }}
+                    className="text-amber-300 hover:underline"
+                  >
+                    Clear Logs
+                  </button>
+                )}
+              </div>
+              <textarea
+                id={`${uid}-log-paste`}
+                rows={4}
+                value={rawLogText}
+                onChange={(e) => {
+                  setRawLogText(e.target.value);
+                  setLogPage(0);
+                }}
+                placeholder="Paste Nginx/Apache access.log or Linux auth.log lines here, or load a file above..."
+                className="w-full rounded border border-border bg-canvas p-2.5 font-mono text-xs text-ink placeholder:text-muted focus:border-accent/60 focus:outline-none"
+              />
+            </div>
+
+            {logError && (
+              <div
+                role="alert"
+                className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+              >
+                {logError}
+              </div>
+            )}
+          </div>
+
+          {logAnalysis && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded border border-border bg-surface p-3">
+                  <div className="text-[11px] text-muted">Lines Parsed</div>
+                  <div className="mt-1 font-mono text-base font-semibold text-ink">
+                    {logAnalysis.parsedLines}
+                    {logAnalysis.truncated ? ' (capped)' : ''}
+                  </div>
+                </div>
+                <div className="rounded border border-border bg-surface p-3">
+                  <div className="text-[11px] text-muted">Unique Source IPs</div>
+                  <div className="mt-1 font-mono text-base font-semibold text-ink">
+                    {logAnalysis.topIps.length}
+                  </div>
+                </div>
+                <div className="rounded border border-border bg-surface p-3">
+                  <div className="text-[11px] text-muted">Flagged Lines</div>
+                  <div className="mt-1 font-mono text-base font-semibold text-amber-300">
+                    {logAnalysis.entries.filter((e) => e.anomalies.length > 0).length}
+                  </div>
+                </div>
+                <div className="rounded border border-border bg-surface p-3">
+                  <div className="text-[11px] text-muted">Spike Alerts</div>
+                  <div className="mt-1 font-mono text-base font-semibold text-red-300">
+                    {logAnalysis.spikeAlerts.length}
+                  </div>
+                </div>
+              </div>
+
+              {logAnalysis.spikeAlerts.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                    Detected Spike / Brute-Force Alerts
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {logAnalysis.spikeAlerts.map((alert, idx) => (
+                      <button
+                        key={`${alert.kind}-${alert.ip}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setIpFilter(alert.ip);
+                          setLogPage(0);
+                        }}
+                        className="rounded border border-amber-500/40 bg-canvas px-2.5 py-1 font-mono text-[11px] text-amber-200 hover:border-accent"
+                      >
+                        {alert.detail}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Top IPs & Top User Agents */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-muted">
+                    <span>Top Source IPs (click to filter)</span>
+                    {ipFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIpFilter('');
+                          setLogPage(0);
+                        }}
+                        className="text-accent hover:underline"
+                      >
+                        Clear IP ({ipFilter})
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-40 space-y-1 overflow-y-auto">
+                    {logAnalysis.topIps.map((item) => (
+                      <button
+                        key={item.ip}
+                        type="button"
+                        onClick={() => {
+                          setIpFilter(ipFilter === item.ip ? '' : item.ip);
+                          setLogPage(0);
+                        }}
+                        className={`flex w-full items-center justify-between rounded border px-2.5 py-1 font-mono text-xs ${
+                          ipFilter === item.ip
+                            ? 'border-accent/60 bg-subtle text-accent'
+                            : 'border-border/60 bg-canvas text-ink hover:border-accent/40'
+                        }`}
+                      >
+                        <span>{item.ip}</span>
+                        <span className="text-[11px] text-muted">
+                          {item.count} reqs
+                          {item.error4xxCount > 0 ? ` | ${item.error4xxCount} 4xx` : ''}
+                          {item.authFailCount > 0 ? ` | ${item.authFailCount} auth-fail` : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-muted">
+                    <span>Top User Agents (click to filter)</span>
+                    {uaFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUaFilter('');
+                          setLogPage(0);
+                        }}
+                        className="text-accent hover:underline"
+                      >
+                        Clear UA
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-40 space-y-1 overflow-y-auto">
+                    {logAnalysis.topUserAgents.length === 0 ? (
+                      <p className="text-xs text-muted">No User-Agent strings parsed.</p>
+                    ) : (
+                      logAnalysis.topUserAgents.map((ua) => (
+                        <button
+                          key={ua.userAgent}
+                          type="button"
+                          onClick={() => {
+                            setUaFilter(uaFilter === ua.userAgent ? '' : ua.userAgent);
+                            setLogPage(0);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded border px-2.5 py-1 text-left font-mono text-xs ${
+                            uaFilter === ua.userAgent
+                              ? 'border-accent/60 bg-subtle text-accent'
+                              : 'border-border/60 bg-canvas text-ink hover:border-accent/40'
+                          }`}
+                        >
+                          <span className="truncate">{ua.userAgent}</span>
+                          <span className="shrink-0 text-[11px] text-muted">{ua.count}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter Bar */}
+              <div className="rounded-lg border border-border bg-surface p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[200px] flex-1">
+                    <label htmlFor={`${uid}-log-search`} className="sr-only">
+                      Filter log lines
+                    </label>
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id={`${uid}-log-search`}
+                      type="text"
+                      value={logFilterQuery}
+                      onChange={(e) => {
+                        setLogFilterQuery(e.target.value);
+                        setLogPage(0);
+                      }}
+                      placeholder="Filter path, message, IP, decoded Base64..."
+                      className="w-full rounded border border-border bg-canvas py-1.5 pl-8 pr-3 font-mono text-xs text-ink"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {['all', '2xx', '3xx', '4xx', '5xx', '401', '403'].map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter(code);
+                          setLogPage(0);
+                        }}
+                        className={`rounded border px-2 py-1 font-mono text-[11px] ${
+                          statusFilter === code
+                            ? 'border-accent/60 bg-accent/15 text-accent'
+                            : 'border-border bg-canvas text-muted hover:text-ink'
+                        }`}
+                      >
+                        {code === 'all' ? 'All HTTP' : code}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnomalyFilter('all');
+                      setLogPage(0);
+                    }}
+                    className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+                      anomalyFilter === 'all'
+                        ? 'border-accent/60 bg-accent/15 text-accent'
+                        : 'border-border bg-canvas text-muted'
+                    }`}
+                  >
+                    All Lines ({logAnalysis.parsedLines})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnomalyFilter('any');
+                      setLogPage(0);
+                    }}
+                    className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+                      anomalyFilter === 'any'
+                        ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                        : 'border-border bg-canvas text-muted'
+                    }`}
+                  >
+                    Any Anomaly ({logAnalysis.entries.filter((e) => e.anomalies.length > 0).length})
+                  </button>
+                  {(Object.keys(ANOMALY_LABELS) as LogAnomalyKind[]).map((kind) => {
+                    const count = logAnalysis.anomalyCounts[kind];
+                    if (count === 0) return null;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => {
+                          setAnomalyFilter(anomalyFilter === kind ? 'all' : kind);
+                          setLogPage(0);
+                        }}
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
+                          anomalyFilter === kind
+                            ? 'border-red-500/60 bg-red-500/15 text-red-200'
+                            : 'border-border bg-canvas text-ink hover:border-amber-500/50'
+                        }`}
+                      >
+                        {ANOMALY_LABELS[kind]} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Entries Table */}
+              <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs text-muted">
+                  <span className="font-mono">
+                    Showing {pagedLogEntries.length} of {filteredLogEntries.length} matching lines
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={logPage === 0}
+                      onClick={() => setLogPage((p) => Math.max(0, p - 1))}
+                      className="rounded border border-border bg-canvas px-2 py-0.5 text-ink disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-mono">
+                      {logPage + 1}/{totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={logPage + 1 >= totalPages}
+                      onClick={() => setLogPage((p) => Math.min(totalPages - 1, p + 1))}
+                      className="rounded border border-border bg-canvas px-2 py-0.5 text-ink disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+                  {pagedLogEntries.map((entry) => (
+                    <div
+                      key={entry.lineNumber}
+                      className={`rounded border p-2 font-mono text-xs ${
+                        entry.anomalies.length > 0
+                          ? 'border-amber-500/40 bg-amber-500/5'
+                          : 'border-border/70 bg-canvas'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-muted">L{entry.lineNumber}</span>
+                          {entry.ip && (
+                            <span className="rounded bg-subtle px-1.5 py-0.5 text-accent">
+                              {entry.ip}
+                            </span>
+                          )}
+                          {entry.status !== null && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                                entry.status >= 400
+                                  ? 'bg-red-500/15 text-red-300'
+                                  : 'bg-accent/15 text-accent'
+                              }`}
+                            >
+                              {entry.status}
+                            </span>
+                          )}
+                          {entry.method && (
+                            <span className="text-[11px] text-muted">{entry.method}</span>
+                          )}
+                          {entry.anomalies.map((anom, i) => (
+                            <span
+                              key={`${anom}-${i}`}
+                              className="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] text-red-200"
+                            >
+                              {ANOMALY_LABELS[anom]}
+                            </span>
+                          ))}
+                        </div>
+                        <CopyButton value={entry.rawLine} label="Copy" />
+                      </div>
+                      <div className="mt-1 break-all text-[11px] text-ink">
+                        {entry.path ?? entry.rawLine}
+                      </div>
+                      {entry.decodedBase64Hits.length > 0 && (
+                        <div className="mt-1.5 space-y-1 border-t border-border/50 pt-1">
+                          {entry.decodedBase64Hits.map((b64, idx) => (
+                            <div
+                              key={idx}
+                              className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="break-all text-accent">
+                                Base64 decoded: {b64.decoded}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSendTo('crypto', b64.token, `Log L${entry.lineNumber} Base64`, {
+                                    subTab: 'onion',
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted hover:text-accent"
+                              >
+                                <Send className="h-2.5 w-2.5" aria-hidden="true" />
+                                Onion
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
