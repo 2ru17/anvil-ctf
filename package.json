@@ -13,6 +13,7 @@
     "typecheck": "npm run typecheck --workspace=client && npm run typecheck --workspace=server",
     "start": "npm run start --workspace=server",
     "sync-notes": "node scripts/sync-notes.mjs",
+    "verify-tools": "node --import tsx scripts/verify-tools.mjs",
     "prebuild": "npm run sync-notes",
     "predev": "npm run sync-notes"
   },
@@ -21,5 +22,10 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true
   }
 }
