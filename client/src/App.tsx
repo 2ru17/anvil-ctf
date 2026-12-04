@@ -5,7 +5,7 @@ import { GlobalDropOverlay } from './components/GlobalDropOverlay';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
-import type { KnowledgeSnippet } from './lib/knowledge';
+import { knowledgeSections, type KnowledgeSnippet } from './lib/knowledge';
 import { TerminalDrawer, type KnowledgeRunRequest } from './components/TerminalDrawer';
 import { TopBar } from './components/TopBar';
 import {
@@ -21,10 +21,12 @@ import type {
   SendToFileRef,
   SendToPayload,
   SendToSubTab,
+  TerminalDirTarget,
   TriageJob,
   TriageJobSummary,
   WorkbenchTabId,
 } from './types/api';
+import { CommandBuilderView } from './views/CommandBuilderView';
 import { CryptoMiscView } from './views/CryptoMiscView';
 import { CyberChefView } from './views/CyberChefView';
 import { ForensicsView } from './views/ForensicsView';
@@ -39,6 +41,7 @@ const WORKBENCH_ORDER: WorkbenchTabId[] = [
   'web',
   'osint',
   'cyberchef',
+  'cmdbuilder',
 ];
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -78,10 +81,16 @@ export function App() {
   );
   const [terminalReconnectSeq, setTerminalReconnectSeq] = useState(0);
   const [terminalChdirRequest, setTerminalChdirRequest] = useState<{
-    jobId: string;
+    jobId: string | null;
+    target?: TerminalDirTarget;
     seq: number;
   } | null>(null);
   const [terminalCommandRequest, setTerminalCommandRequest] = useState<{
+    command: string;
+    execute?: boolean;
+    seq: number;
+  } | null>(null);
+  const [builderCommandSeed, setBuilderCommandSeed] = useState<{
     command: string;
     seq: number;
   } | null>(null);
@@ -156,7 +165,7 @@ export function App() {
         setShortcutsOpen((value) => !value);
         return;
       }
-      if (!searchOpen && !shortcutsOpen && event.key >= '1' && event.key <= '6') {
+      if (!searchOpen && !shortcutsOpen && event.key >= '1' && event.key <= '7') {
         const nextTab = WORKBENCH_ORDER[Number.parseInt(event.key, 10) - 1];
         if (nextTab) {
           event.preventDefault();
@@ -232,12 +241,27 @@ export function App() {
 
   const handleOpenInTerminal = useCallback((jobId: string) => {
     setTerminalOpen(true);
-    setTerminalChdirRequest({ jobId, seq: Date.now() });
+    setTerminalChdirRequest({ jobId, target: 'input', seq: Date.now() });
   }, []);
 
-  const handleRunCommandInTerminal = useCallback((command: string) => {
+  const handleRunCommandInTerminal = useCallback((command: string, execute = false) => {
     setTerminalOpen(true);
-    setTerminalCommandRequest({ command, seq: Date.now() });
+    setTerminalCommandRequest({ command, execute, seq: Date.now() });
+  }, []);
+
+  const handleOpenInBuilder = useCallback((command: string) => {
+    setBuilderCommandSeed({ command, seq: Date.now() });
+    setActiveTab('cmdbuilder');
+  }, []);
+
+  const handleOpenCommandGlossary = useCallback(() => {
+    const firstGlossary = knowledgeSections.find(
+      (section) => section.document === 'CLI Command Glossary',
+    );
+    if (firstGlossary) {
+      setNoteSelection({ id: firstGlossary.id });
+    }
+    setActiveTab('osint');
   }, []);
 
   const handleOpenTriageJob = useCallback(
@@ -369,6 +393,7 @@ export function App() {
                 selection={noteSelection}
                 canRun={Boolean(activeJob && !knowledgeRun)}
                 onRun={handleRunKnowledge}
+                onOpenInBuilder={handleOpenInBuilder}
               />
             )}
             {activeTab === 'cyberchef' && (
@@ -380,6 +405,15 @@ export function App() {
                 onRefreshHealth={() => void refreshHealth(true)}
                 healthLoading={healthLoading}
                 incomingPayload={sendToPayload}
+              />
+            )}
+            {activeTab === 'cmdbuilder' && (
+              <CommandBuilderView
+                activeJob={activeJob}
+                health={health}
+                incomingSeed={builderCommandSeed}
+                onRunInTerminal={(cmd) => handleRunCommandInTerminal(cmd, true)}
+                onOpenGlossary={handleOpenCommandGlossary}
               />
             )}
           </ErrorBoundary>

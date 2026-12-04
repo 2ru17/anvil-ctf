@@ -5,6 +5,7 @@ import type {
   BinaryInspectResponse,
   BootstrapResponse,
   CarveResponse,
+  CmdBuilderHelpResponse,
   DiskExtractResponse,
   DiskInspectResponse,
   HashCrackResponse,
@@ -12,6 +13,7 @@ import type {
   HttpRepeaterRequest,
   HttpRepeaterResponse,
   JobBytesResponse,
+  JobFileListResponse,
   JobWordlistResponse,
   OfficeEntryExtractResponse,
   OfficeEntryViewResponse,
@@ -668,4 +670,22 @@ export async function unpackUpxBinary(
       body: JSON.stringify({ relativePath }),
     },
   );
+}
+
+export async function fetchCommandHelp(
+  binary: string,
+  forceRefresh = false,
+): Promise<CmdBuilderHelpResponse> {
+  return fetchWithSessionToken<CmdBuilderHelpResponse>('/api/cmd-builder/help', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ binary, forceRefresh }),
+  });
+}
+
+export async function fetchJobFileList(jobId: string): Promise<JobFileListResponse> {
+  const res = await fetchLocalApi(`/api/cmd-builder/files/${encodeURIComponent(jobId)}`, {
+    cache: 'no-store',
+  });
+  return parseEnvelope<JobFileListResponse>(res);
 }

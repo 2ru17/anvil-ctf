@@ -1,5 +1,6 @@
 import { constants, type Stats } from 'node:fs';
 import fs, { type FileHandle } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { config } from '../config.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../errors.js';
@@ -127,6 +128,8 @@ export async function resolveContainedJobPath(
   };
 }
 
+export type TerminalDirTarget = 'input' | 'extracted' | 'root' | 'home';
+
 export async function terminalWorkspace(jobId: unknown): Promise<string> {
   const root = await ensureTriageRoot();
   if (jobId === null || jobId === undefined) return root;
@@ -134,6 +137,69 @@ export async function terminalWorkspace(jobId: unknown): Promise<string> {
   const directory = await fs.lstat(candidate).catch(() => undefined);
   if (!directory?.isDirectory()) throw new BadRequestError('Job directory is unavailable');
   return candidate;
+}
+
+export async function resolveTerminalDir(
+  jobId: unknown,
+  target: TerminalDirTarget = 'input',
+): Promise<{ cwd: string; target: TerminalDirTarget }> {
+  if (target === 'home') {
+    const home = os.homedir();
+    const stat = home ? await fs.lstat(home).catch(() => undefined) : undefined;
+    if (stat?.isDirectory() && !stat.isSymbolicLink()) {
+      return { cwd: home, target: 'home' };
+    }
+    const fallbackRoot = await ensureTriageRoot();
+    return { cwd: fallbackRoot, target: 'root' };
+  }
+
+  const root = await ensureTriageRoot();
+  if (jobId === null || jobId === undefined || jobId === '') {
+    return { cwd: root, target: 'root' };
+  }
+
+  const validJobId = assertValidJobId(typeof jobId === 'string' ? jobId : undefined);
+  const jobDir = path.join(root, validJobId);
+  const jobStat = await fs.lstat(jobDir).catch(() => undefined);
+  if (!jobStat || jobStat.isSymbolicLink() || !jobStat.isDirectory()) {
+    throw new BadRequestError('Job directory is unavailable');
+  }
+  const realJobDir = await fs.realpath(jobDir).catch(() => '');
+  if (realJobDir !== jobDir) {
+    throw new ForbiddenError('Job root escaped triage directory');
+  }
+
+  if (target === 'root') {
+    return { cwd: jobDir, target: 'root' };
+  }
+
+  if (target === 'input') {
+    const inputDir = path.join(jobDir, 'input');
+    const inputStat = await fs.lstat(inputDir).catch(() => undefined);
+    if (inputStat && !inputStat.isSymbolicLink() && inputStat.isDirectory()) {
+      const realInput = await fs.realpath(inputDir).catch(() => '');
+      if (realInput === inputDir) {
+        return { cwd: inputDir, target: 'input' };
+      }
+    }
+    return { cwd: jobDir, target: 'root' };
+  }
+
+  // target === 'extracted'
+  const extractedDir = path.join(jobDir, 'extracted');
+  let extStat = await fs.lstat(extractedDir).catch(() => undefined);
+  if (!extStat) {
+    await fs.mkdir(extractedDir, { mode: 0o700 });
+    extStat = await fs.lstat(extractedDir).catch(() => undefined);
+  }
+  if (!extStat || extStat.isSymbolicLink() || !extStat.isDirectory()) {
+    throw new ForbiddenError('Invalid extracted directory');
+  }
+  const realExt = await fs.realpath(extractedDir).catch(() => '');
+  if (realExt !== extractedDir) {
+    throw new ForbiddenError('Extracted directory escaped job root');
+  }
+  return { cwd: extractedDir, target: 'extracted' };
 }
 
 export async function openVerifiedJobFile(

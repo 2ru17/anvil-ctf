@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { errorHandler } from './errors.js';
 import { archiveRouter } from './routes/archive.js';
 import { binaryRouter } from './routes/binary.js';
+import { cmdBuilderRouter } from './routes/cmdBuilder.js';
 import { cryptoRouter } from './routes/crypto.js';
 import { diskRouter } from './routes/disk.js';
 import { documentRouter } from './routes/document.js';
@@ -35,6 +36,7 @@ export function createWorkbenchServer(): http.Server {
   app.use('/api/triage', triageRouter);
   app.use('/api/archive', archiveRouter);
   app.use('/api/binary', binaryRouter);
+  app.use('/api/cmd-builder', cmdBuilderRouter);
   app.use('/api/crypto', cryptoRouter);
   app.use('/api/disk', diskRouter);
   app.use('/api/document', documentRouter);

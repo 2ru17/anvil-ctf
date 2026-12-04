@@ -4,7 +4,48 @@ export type WorkbenchTabId =
   | 'crypto'
   | 'web'
   | 'osint'
-  | 'cyberchef';
+  | 'cyberchef'
+  | 'cmdbuilder';
+
+export type TerminalDirTarget = 'input' | 'extracted' | 'root' | 'home';
+
+export interface ParsedHelpFlag {
+  flag: string;
+  short?: string;
+  long?: string;
+  takesValue: boolean;
+  attachWithEquals?: boolean;
+  argHint?: string;
+  description: string;
+  section?: string;
+}
+
+export interface CmdBuilderHelpResponse {
+  binary: string;
+  status: 'ok' | 'not_installed' | 'timeout' | 'empty';
+  installed: boolean;
+  sourceFlag: '--help' | '-h' | null;
+  cached: boolean;
+  usage: string;
+  flags: ParsedHelpFlag[];
+  rawHelp: string;
+  truncated: boolean;
+}
+
+export interface JobFileListEntry {
+  relativePath: string;
+  inputCwdPath: string;
+  bucket: 'input' | 'extracted';
+  name: string;
+  sizeBytes: number;
+}
+
+export interface JobFileListResponse {
+  jobId: string;
+  primaryInputFile: string;
+  files: JobFileListEntry[];
+  truncated: boolean;
+}
 
 export type CheckCategory =
   | 'core'

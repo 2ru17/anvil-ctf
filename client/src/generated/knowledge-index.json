@@ -636,6 +636,540 @@
   ],
   "Playbooks": [
     {
+      "id": "cli-command-glossary-overthewire-and-linux-essentials",
+      "document": "CLI Command Glossary",
+      "title": "OverTheWire and Linux Essentials",
+      "tags": [
+        "CLI",
+        "Linux",
+        "OverTheWire",
+        "Bandit",
+        "pipes",
+        "grep",
+        "find",
+        "awk",
+        "sed",
+        "archives",
+        "hex",
+        "forensics",
+        "network",
+        "crypto",
+        "glossary"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "OverTheWire and Linux Essentials"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Command",
+            "Common Flags",
+            "Purpose"
+          ],
+          "rows": [
+            [
+              "`ls`",
+              "`-la`, `-lh`, `-R`",
+              "List hidden dotfiles, permissions, sizes, and subdirectories"
+            ],
+            [
+              "`cat`",
+              "`-A`, `-n`, `-b`",
+              "Print file contents and reveal tabs, carriage returns, and control bytes"
+            ],
+            [
+              "`file`",
+              "`-b`, `-i`, `-z`",
+              "Identify magic bytes and MIME types even when extensions lie"
+            ],
+            [
+              "`find`",
+              "`-type f`, `-name`, `-size`, `-perm`, `-user`",
+              "Locate files by name, exact byte size (`1033c`), SUID bits (`-4000`), or owner"
+            ],
+            [
+              "`stat`",
+              "`-c '%a %s %n'`, `-L`",
+              "View inode numbers, octal permissions, and MAC timestamps"
+            ],
+            [
+              "`tree`",
+              "`-a`, `-L 2`, `-s`",
+              "Print folder hierarchy including hidden entries and sizes"
+            ],
+            [
+              "`chmod`",
+              "`+x`, `600`, `-R`",
+              "Mark binaries executable or lock private SSH keys to `600`"
+            ],
+            [
+              "`diff`",
+              "`-u`, `-y`, `-rq`",
+              "Compare two files or directory trees for differences"
+            ],
+            [
+              "`wc`",
+              "`-l`, `-c`, `-w`",
+              "Count lines, bytes, or words"
+            ],
+            [
+              "`head`",
+              "`-n 20`, `-c 64`",
+              "Preview the first lines or raw leading bytes"
+            ],
+            [
+              "`tail`",
+              "`-n 20`, `-n +2`, `-c 64`",
+              "Read trailing lines, skip header rows, or inspect EOF trailers"
+            ]
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "ls -lah"
+        },
+        {
+          "language": "sh",
+          "text": "find . -type f -size 1033c ! -executable"
+        },
+        {
+          "language": "sh",
+          "text": "cat -A test.txt"
+        },
+        {
+          "language": "sh",
+          "text": "file -bz artifact.bin"
+        }
+      ],
+      "text": "## OverTheWire and Linux Essentials\n\nUse these commands for navigating directories, inspecting hidden files, checking permissions, and reading file metadata before guessing encodings.\n\n| Command | Common Flags | Purpose |\n| --- | --- | --- |\n| `ls` | `-la`, `-lh`, `-R` | List hidden dotfiles, permissions, sizes, and subdirectories |\n| `cat` | `-A`, `-n`, `-b` | Print file contents and reveal tabs, carriage returns, and control bytes |\n| `file` | `-b`, `-i`, `-z` | Identify magic bytes and MIME types even when extensions lie |\n| `find` | `-type f`, `-name`, `-size`, `-perm`, `-user` | Locate files by name, exact byte size (`1033c`), SUID bits (`-4000`), or owner |\n| `stat` | `-c '%a %s %n'`, `-L` | View inode numbers, octal permissions, and MAC timestamps |\n| `tree` | `-a`, `-L 2`, `-s` | Print folder hierarchy including hidden entries and sizes |\n| `chmod` | `+x`, `600`, `-R` | Mark binaries executable or lock private SSH keys to `600` |\n| `diff` | `-u`, `-y`, `-rq` | Compare two files or directory trees for differences |\n| `wc` | `-l`, `-c`, `-w` | Count lines, bytes, or words |\n| `head` | `-n 20`, `-c 64` | Preview the first lines or raw leading bytes |\n| `tail` | `-n 20`, `-n +2`, `-c 64` | Read trailing lines, skip header rows, or inspect EOF trailers |\n\nList all files including dotfiles and human-readable sizes:\n\n```sh\nls -lah\n```\n\nFind regular files with an exact byte size of 1033 bytes that are not executable:\n\n```sh\nfind . -type f -size 1033c ! -executable\n```\n\nInspect non-printing characters and line endings inside a text challenge file:\n\n```sh\ncat -A test.txt\n```\n\nIdentify magic bytes inside compressed wrappers:\n\n```sh\nfile -bz artifact.bin\n```\n\n",
+      "html": "<h3>OverTheWire and Linux Essentials</h3><p>Use these commands for navigating directories, inspecting hidden files, checking permissions, and reading file metadata before guessing encodings.</p>\n<table>\n<thead>\n<tr>\n<th>Command</th>\n<th>Common Flags</th>\n<th>Purpose</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>ls</code></td>\n<td><code>-la</code>, <code>-lh</code>, <code>-R</code></td>\n<td>List hidden dotfiles, permissions, sizes, and subdirectories</td>\n</tr>\n<tr>\n<td><code>cat</code></td>\n<td><code>-A</code>, <code>-n</code>, <code>-b</code></td>\n<td>Print file contents and reveal tabs, carriage returns, and control bytes</td>\n</tr>\n<tr>\n<td><code>file</code></td>\n<td><code>-b</code>, <code>-i</code>, <code>-z</code></td>\n<td>Identify magic bytes and MIME types even when extensions lie</td>\n</tr>\n<tr>\n<td><code>find</code></td>\n<td><code>-type f</code>, <code>-name</code>, <code>-size</code>, <code>-perm</code>, <code>-user</code></td>\n<td>Locate files by name, exact byte size (<code>1033c</code>), SUID bits (<code>-4000</code>), or owner</td>\n</tr>\n<tr>\n<td><code>stat</code></td>\n<td><code>-c &#39;%a %s %n&#39;</code>, <code>-L</code></td>\n<td>View inode numbers, octal permissions, and MAC timestamps</td>\n</tr>\n<tr>\n<td><code>tree</code></td>\n<td><code>-a</code>, <code>-L 2</code>, <code>-s</code></td>\n<td>Print folder hierarchy including hidden entries and sizes</td>\n</tr>\n<tr>\n<td><code>chmod</code></td>\n<td><code>+x</code>, <code>600</code>, <code>-R</code></td>\n<td>Mark binaries executable or lock private SSH keys to <code>600</code></td>\n</tr>\n<tr>\n<td><code>diff</code></td>\n<td><code>-u</code>, <code>-y</code>, <code>-rq</code></td>\n<td>Compare two files or directory trees for differences</td>\n</tr>\n<tr>\n<td><code>wc</code></td>\n<td><code>-l</code>, <code>-c</code>, <code>-w</code></td>\n<td>Count lines, bytes, or words</td>\n</tr>\n<tr>\n<td><code>head</code></td>\n<td><code>-n 20</code>, <code>-c 64</code></td>\n<td>Preview the first lines or raw leading bytes</td>\n</tr>\n<tr>\n<td><code>tail</code></td>\n<td><code>-n 20</code>, <code>-n +2</code>, <code>-c 64</code></td>\n<td>Read trailing lines, skip header rows, or inspect EOF trailers</td>\n</tr>\n</tbody></table>\n<p>List all files including dotfiles and human-readable sizes:</p>\n<pre data-snippet=\"0\"><code>ls -lah</code></pre><p>Find regular files with an exact byte size of 1033 bytes that are not executable:</p>\n<pre data-snippet=\"1\"><code>find . -type f -size 1033c ! -executable</code></pre><p>Inspect non-printing characters and line endings inside a text challenge file:</p>\n<pre data-snippet=\"2\"><code>cat -A test.txt</code></pre><p>Identify magic bytes inside compressed wrappers:</p>\n<pre data-snippet=\"3\"><code>file -bz artifact.bin</code></pre>"
+    },
+    {
+      "id": "cli-command-glossary-piping-and-text-wrangling",
+      "document": "CLI Command Glossary",
+      "title": "Piping and Text Wrangling",
+      "tags": [
+        "CLI",
+        "Linux",
+        "OverTheWire",
+        "Bandit",
+        "pipes",
+        "grep",
+        "find",
+        "awk",
+        "sed",
+        "archives",
+        "hex",
+        "forensics",
+        "network",
+        "crypto",
+        "glossary"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Piping and Text Wrangling"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Command",
+            "Common Flags",
+            "Purpose"
+          ],
+          "rows": [
+            [
+              "`grep`",
+              "`-i`, `-E`, `-o`, `-r`, `-v`, `-a`",
+              "Search text or binary streams (`-a`) for patterns and extract matches (`-o`)"
+            ],
+            [
+              "`sort`",
+              "`-u`, `-n`, `-r`, `-k`, `-t`",
+              "Sort lines alphabetically, numerically (`-n`), or deduplicated (`-u`)"
+            ],
+            [
+              "`uniq`",
+              "`-c`, `-u`, `-d`",
+              "Count repeated adjacent lines (`-c`) or isolate lines appearing once (`-u`)"
+            ],
+            [
+              "`tr`",
+              "`-d`, `-s`, `-c`",
+              "Translate character sets (ROT13), squeeze spaces, or strip characters"
+            ],
+            [
+              "`cut`",
+              "`-d ':'`, `-f 1,7`, `-b 1-16`",
+              "Extract specific delimited columns or byte ranges"
+            ],
+            [
+              "`awk`",
+              "`-F:`, `'{print $1}'`",
+              "Print reordered columns, filter fields, and sum values"
+            ],
+            [
+              "`sed`",
+              "`-n '1,20p'`, `-E`, `'s/a/b/g'`",
+              "Print line slices or apply regex search-and-replace"
+            ],
+            [
+              "`rev`",
+              "(no flags needed)",
+              "Reverse character order on every line"
+            ],
+            [
+              "`tee`",
+              "`-a`",
+              "Save intermediate pipe output to disk while continuing the pipeline"
+            ],
+            [
+              "`xargs`",
+              "`-0`, `-n 1`, `-I {}`",
+              "Pass stdin items safely into downstream commands"
+            ]
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "strings test.txt | grep -i flag | sort -u"
+        },
+        {
+          "language": "sh",
+          "text": "sort data.txt | uniq -u"
+        },
+        {
+          "language": "sh",
+          "text": "cat encoded.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'"
+        },
+        {
+          "language": "sh",
+          "text": "cut -d ':' -f 2 data.txt | rev"
+        },
+        {
+          "language": "sh",
+          "text": "awk '{print $1}' access.log | sort | uniq -c | sort -nr | head -n 15"
+        }
+      ],
+      "text": "## Piping and Text Wrangling\n\nChain small filters with `|` to isolate flags, count unique tokens, slice delimited columns, or apply simple character transforms.\n\n| Command | Common Flags | Purpose |\n| --- | --- | --- |\n| `grep` | `-i`, `-E`, `-o`, `-r`, `-v`, `-a` | Search text or binary streams (`-a`) for patterns and extract matches (`-o`) |\n| `sort` | `-u`, `-n`, `-r`, `-k`, `-t` | Sort lines alphabetically, numerically (`-n`), or deduplicated (`-u`) |\n| `uniq` | `-c`, `-u`, `-d` | Count repeated adjacent lines (`-c`) or isolate lines appearing once (`-u`) |\n| `tr` | `-d`, `-s`, `-c` | Translate character sets (ROT13), squeeze spaces, or strip characters |\n| `cut` | `-d ':'`, `-f 1,7`, `-b 1-16` | Extract specific delimited columns or byte ranges |\n| `awk` | `-F:`, `'{print $1}'` | Print reordered columns, filter fields, and sum values |\n| `sed` | `-n '1,20p'`, `-E`, `'s/a/b/g'` | Print line slices or apply regex search-and-replace |\n| `rev` | (no flags needed) | Reverse character order on every line |\n| `tee` | `-a` | Save intermediate pipe output to disk while continuing the pipeline |\n| `xargs` | `-0`, `-n 1`, `-I {}` | Pass stdin items safely into downstream commands |\n\nExtract readable strings, match flag text case-insensitively, and deduplicate results:\n\n```sh\nstrings test.txt | grep -i flag | sort -u\n```\n\nFind the single unique line in a file filled with repeated decoy lines (Bandit classic):\n\n```sh\nsort data.txt | uniq -u\n```\n\nApply ROT13 substitution with `tr`:\n\n```sh\ncat encoded.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'\n```\n\nExtract the second colon-delimited field and reverse it:\n\n```sh\ncut -d ':' -f 2 data.txt | rev\n```\n\nSummarize top client IPs from an access log:\n\n```sh\nawk '{print $1}' access.log | sort | uniq -c | sort -nr | head -n 15\n```\n\n",
+      "html": "<h3>Piping and Text Wrangling</h3><p>Chain small filters with <code>|</code> to isolate flags, count unique tokens, slice delimited columns, or apply simple character transforms.</p>\n<table>\n<thead>\n<tr>\n<th>Command</th>\n<th>Common Flags</th>\n<th>Purpose</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>grep</code></td>\n<td><code>-i</code>, <code>-E</code>, <code>-o</code>, <code>-r</code>, <code>-v</code>, <code>-a</code></td>\n<td>Search text or binary streams (<code>-a</code>) for patterns and extract matches (<code>-o</code>)</td>\n</tr>\n<tr>\n<td><code>sort</code></td>\n<td><code>-u</code>, <code>-n</code>, <code>-r</code>, <code>-k</code>, <code>-t</code></td>\n<td>Sort lines alphabetically, numerically (<code>-n</code>), or deduplicated (<code>-u</code>)</td>\n</tr>\n<tr>\n<td><code>uniq</code></td>\n<td><code>-c</code>, <code>-u</code>, <code>-d</code></td>\n<td>Count repeated adjacent lines (<code>-c</code>) or isolate lines appearing once (<code>-u</code>)</td>\n</tr>\n<tr>\n<td><code>tr</code></td>\n<td><code>-d</code>, <code>-s</code>, <code>-c</code></td>\n<td>Translate character sets (ROT13), squeeze spaces, or strip characters</td>\n</tr>\n<tr>\n<td><code>cut</code></td>\n<td><code>-d &#39;:&#39;</code>, <code>-f 1,7</code>, <code>-b 1-16</code></td>\n<td>Extract specific delimited columns or byte ranges</td>\n</tr>\n<tr>\n<td><code>awk</code></td>\n<td><code>-F:</code>, <code>&#39;{print $1}&#39;</code></td>\n<td>Print reordered columns, filter fields, and sum values</td>\n</tr>\n<tr>\n<td><code>sed</code></td>\n<td><code>-n &#39;1,20p&#39;</code>, <code>-E</code>, <code>&#39;s/a/b/g&#39;</code></td>\n<td>Print line slices or apply regex search-and-replace</td>\n</tr>\n<tr>\n<td><code>rev</code></td>\n<td>(no flags needed)</td>\n<td>Reverse character order on every line</td>\n</tr>\n<tr>\n<td><code>tee</code></td>\n<td><code>-a</code></td>\n<td>Save intermediate pipe output to disk while continuing the pipeline</td>\n</tr>\n<tr>\n<td><code>xargs</code></td>\n<td><code>-0</code>, <code>-n 1</code>, <code>-I {}</code></td>\n<td>Pass stdin items safely into downstream commands</td>\n</tr>\n</tbody></table>\n<p>Extract readable strings, match flag text case-insensitively, and deduplicate results:</p>\n<pre data-snippet=\"0\"><code>strings test.txt | grep -i flag | sort -u</code></pre><p>Find the single unique line in a file filled with repeated decoy lines (Bandit classic):</p>\n<pre data-snippet=\"1\"><code>sort data.txt | uniq -u</code></pre><p>Apply ROT13 substitution with <code>tr</code>:</p>\n<pre data-snippet=\"2\"><code>cat encoded.txt | tr 'A-Za-z' 'N-ZA-Mn-za-m'</code></pre><p>Extract the second colon-delimited field and reverse it:</p>\n<pre data-snippet=\"3\"><code>cut -d ':' -f 2 data.txt | rev</code></pre><p>Summarize top client IPs from an access log:</p>\n<pre data-snippet=\"4\"><code>awk '{print $1}' access.log | sort | uniq -c | sort -nr | head -n 15</code></pre>"
+    },
+    {
+      "id": "cli-command-glossary-archives-encoding-and-hex",
+      "document": "CLI Command Glossary",
+      "title": "Archives, Encoding, and Hex",
+      "tags": [
+        "CLI",
+        "Linux",
+        "OverTheWire",
+        "Bandit",
+        "pipes",
+        "grep",
+        "find",
+        "awk",
+        "sed",
+        "archives",
+        "hex",
+        "forensics",
+        "network",
+        "crypto",
+        "glossary"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Archives, Encoding, and Hex"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Command",
+            "Common Flags",
+            "Purpose"
+          ],
+          "rows": [
+            [
+              "`base64`",
+              "`-d`, `-i`, `-w 0`",
+              "Decode or encode Base64 streams"
+            ],
+            [
+              "`base32`",
+              "`-d`, `-i`, `-w 0`",
+              "Decode or encode Base32 streams"
+            ],
+            [
+              "`xxd`",
+              "`-l 128`, `-s 0x80`, `-p`, `-r`",
+              "Print hex+ASCII dumps or convert plain hex back to binary (`-r`)"
+            ],
+            [
+              "`hexdump`",
+              "`-C`, `-n 128`, `-s`",
+              "Canonical hex and ASCII byte viewer"
+            ],
+            [
+              "`od`",
+              "`-Ax -tx1 -tc`, `-N`",
+              "Dump bytes in hex, octal, decimal, or ASCII"
+            ],
+            [
+              "`strings`",
+              "`-n 6`, `-t x`, `-el`, `-a`",
+              "Extract printable ASCII or UTF-16LE (`-el`) strings with hex offsets (`-t x`)"
+            ],
+            [
+              "`tar`",
+              "`-tf`, `-xf`, `-xzf`, `-xjf`, `-xJf`",
+              "List (`-t`) or extract (`-x`) tar, gzip, bzip2, and xz archives"
+            ],
+            [
+              "`gzip`",
+              "`-dc`, `-l`, `-k`",
+              "Decompress `.gz` blobs to stdout (`-dc`) without deleting source"
+            ],
+            [
+              "`bzip2`",
+              "`-dc`, `-k`",
+              "Decompress `.bz2` blobs to stdout"
+            ],
+            [
+              "`xz`",
+              "`-dc`, `-l`, `-k`",
+              "Decompress `.xz` or `.lzma` blobs to stdout"
+            ],
+            [
+              "`unzip`",
+              "`-l`, `-P PASS`, `-p`, `-d DIR`",
+              "List, pipe, or password-extract ZIP files"
+            ],
+            [
+              "`7z`",
+              "`l`, `x`, `-pPASS`, `-oDIR`",
+              "List or unpack 7z, ZIP, ISO, and cabinet archives"
+            ],
+            [
+              "`dd`",
+              "`if=`, `of=`, `bs=1`, `skip=`, `count=`",
+              "Carve exact byte slices at raw file offsets"
+            ]
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "base64 -d payload.b64 | xxd -l 64"
+        },
+        {
+          "language": "sh",
+          "text": "dd if=polyglot.png bs=1 skip=512 count=256 status=none | xxd"
+        },
+        {
+          "language": "sh",
+          "text": "strings -el -t x artifact.bin | grep -i flag"
+        },
+        {
+          "language": "sh",
+          "text": "tar -tzf backup.tar.gz"
+        }
+      ],
+      "text": "## Archives, Encoding, and Hex\n\nUse these tools to unwrap Base64/Base32 payloads, slice binary offsets, inspect hex dumps, and unpack multi-layer archives.\n\n| Command | Common Flags | Purpose |\n| --- | --- | --- |\n| `base64` | `-d`, `-i`, `-w 0` | Decode or encode Base64 streams |\n| `base32` | `-d`, `-i`, `-w 0` | Decode or encode Base32 streams |\n| `xxd` | `-l 128`, `-s 0x80`, `-p`, `-r` | Print hex+ASCII dumps or convert plain hex back to binary (`-r`) |\n| `hexdump` | `-C`, `-n 128`, `-s` | Canonical hex and ASCII byte viewer |\n| `od` | `-Ax -tx1 -tc`, `-N` | Dump bytes in hex, octal, decimal, or ASCII |\n| `strings` | `-n 6`, `-t x`, `-el`, `-a` | Extract printable ASCII or UTF-16LE (`-el`) strings with hex offsets (`-t x`) |\n| `tar` | `-tf`, `-xf`, `-xzf`, `-xjf`, `-xJf` | List (`-t`) or extract (`-x`) tar, gzip, bzip2, and xz archives |\n| `gzip` | `-dc`, `-l`, `-k` | Decompress `.gz` blobs to stdout (`-dc`) without deleting source |\n| `bzip2` | `-dc`, `-k` | Decompress `.bz2` blobs to stdout |\n| `xz` | `-dc`, `-l`, `-k` | Decompress `.xz` or `.lzma` blobs to stdout |\n| `unzip` | `-l`, `-P PASS`, `-p`, `-d DIR` | List, pipe, or password-extract ZIP files |\n| `7z` | `l`, `x`, `-pPASS`, `-oDIR` | List or unpack 7z, ZIP, ISO, and cabinet archives |\n| `dd` | `if=`, `of=`, `bs=1`, `skip=`, `count=` | Carve exact byte slices at raw file offsets |\n\nDecode Base64 and inspect the resulting magic bytes:\n\n```sh\nbase64 -d payload.b64 | xxd -l 64\n```\n\nCarve 256 bytes starting at offset 512 from a polyglot image:\n\n```sh\ndd if=polyglot.png bs=1 skip=512 count=256 status=none | xxd\n```\n\nScan UTF-16LE strings with hexadecimal file offsets:\n\n```sh\nstrings -el -t x artifact.bin | grep -i flag\n```\n\nList files inside a `.tar.gz` archive before extracting:\n\n```sh\ntar -tzf backup.tar.gz\n```\n\n",
+      "html": "<h3>Archives, Encoding, and Hex</h3><p>Use these tools to unwrap Base64/Base32 payloads, slice binary offsets, inspect hex dumps, and unpack multi-layer archives.</p>\n<table>\n<thead>\n<tr>\n<th>Command</th>\n<th>Common Flags</th>\n<th>Purpose</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>base64</code></td>\n<td><code>-d</code>, <code>-i</code>, <code>-w 0</code></td>\n<td>Decode or encode Base64 streams</td>\n</tr>\n<tr>\n<td><code>base32</code></td>\n<td><code>-d</code>, <code>-i</code>, <code>-w 0</code></td>\n<td>Decode or encode Base32 streams</td>\n</tr>\n<tr>\n<td><code>xxd</code></td>\n<td><code>-l 128</code>, <code>-s 0x80</code>, <code>-p</code>, <code>-r</code></td>\n<td>Print hex+ASCII dumps or convert plain hex back to binary (<code>-r</code>)</td>\n</tr>\n<tr>\n<td><code>hexdump</code></td>\n<td><code>-C</code>, <code>-n 128</code>, <code>-s</code></td>\n<td>Canonical hex and ASCII byte viewer</td>\n</tr>\n<tr>\n<td><code>od</code></td>\n<td><code>-Ax -tx1 -tc</code>, <code>-N</code></td>\n<td>Dump bytes in hex, octal, decimal, or ASCII</td>\n</tr>\n<tr>\n<td><code>strings</code></td>\n<td><code>-n 6</code>, <code>-t x</code>, <code>-el</code>, <code>-a</code></td>\n<td>Extract printable ASCII or UTF-16LE (<code>-el</code>) strings with hex offsets (<code>-t x</code>)</td>\n</tr>\n<tr>\n<td><code>tar</code></td>\n<td><code>-tf</code>, <code>-xf</code>, <code>-xzf</code>, <code>-xjf</code>, <code>-xJf</code></td>\n<td>List (<code>-t</code>) or extract (<code>-x</code>) tar, gzip, bzip2, and xz archives</td>\n</tr>\n<tr>\n<td><code>gzip</code></td>\n<td><code>-dc</code>, <code>-l</code>, <code>-k</code></td>\n<td>Decompress <code>.gz</code> blobs to stdout (<code>-dc</code>) without deleting source</td>\n</tr>\n<tr>\n<td><code>bzip2</code></td>\n<td><code>-dc</code>, <code>-k</code></td>\n<td>Decompress <code>.bz2</code> blobs to stdout</td>\n</tr>\n<tr>\n<td><code>xz</code></td>\n<td><code>-dc</code>, <code>-l</code>, <code>-k</code></td>\n<td>Decompress <code>.xz</code> or <code>.lzma</code> blobs to stdout</td>\n</tr>\n<tr>\n<td><code>unzip</code></td>\n<td><code>-l</code>, <code>-P PASS</code>, <code>-p</code>, <code>-d DIR</code></td>\n<td>List, pipe, or password-extract ZIP files</td>\n</tr>\n<tr>\n<td><code>7z</code></td>\n<td><code>l</code>, <code>x</code>, <code>-pPASS</code>, <code>-oDIR</code></td>\n<td>List or unpack 7z, ZIP, ISO, and cabinet archives</td>\n</tr>\n<tr>\n<td><code>dd</code></td>\n<td><code>if=</code>, <code>of=</code>, <code>bs=1</code>, <code>skip=</code>, <code>count=</code></td>\n<td>Carve exact byte slices at raw file offsets</td>\n</tr>\n</tbody></table>\n<p>Decode Base64 and inspect the resulting magic bytes:</p>\n<pre data-snippet=\"0\"><code>base64 -d payload.b64 | xxd -l 64</code></pre><p>Carve 256 bytes starting at offset 512 from a polyglot image:</p>\n<pre data-snippet=\"1\"><code>dd if=polyglot.png bs=1 skip=512 count=256 status=none | xxd</code></pre><p>Scan UTF-16LE strings with hexadecimal file offsets:</p>\n<pre data-snippet=\"2\"><code>strings -el -t x artifact.bin | grep -i flag</code></pre><p>List files inside a <code>.tar.gz</code> archive before extracting:</p>\n<pre data-snippet=\"3\"><code>tar -tzf backup.tar.gz</code></pre>"
+    },
+    {
+      "id": "cli-command-glossary-forensics-network-and-crypto-quick-flags",
+      "document": "CLI Command Glossary",
+      "title": "Forensics, Network, and Crypto Quick Flags",
+      "tags": [
+        "CLI",
+        "Linux",
+        "OverTheWire",
+        "Bandit",
+        "pipes",
+        "grep",
+        "find",
+        "awk",
+        "sed",
+        "archives",
+        "hex",
+        "forensics",
+        "network",
+        "crypto",
+        "glossary"
+      ],
+      "headings": [
+        {
+          "level": 2,
+          "title": "Forensics, Network, and Crypto Quick Flags"
+        }
+      ],
+      "tables": [
+        {
+          "header": [
+            "Command",
+            "Common Flags",
+            "Purpose"
+          ],
+          "rows": [
+            [
+              "`exiftool`",
+              "`-a -u -g1`, `-n`, `-b`, `-j`",
+              "Dump all metadata groups, numeric GPS coordinates, or raw binary tags"
+            ],
+            [
+              "`binwalk`",
+              "`-e`, `-M`, `-E`, `-C DIR`",
+              "Detect embedded signatures, carve layers recursively (`-Me`), or check entropy"
+            ],
+            [
+              "`steghide`",
+              "`info`, `extract -sf`, `-p \"\"`",
+              "Check or extract payloads hidden in JPEG, BMP, WAV, or AU carriers"
+            ],
+            [
+              "`zsteg`",
+              "`-a`, `-v`, `-E SPEC`",
+              "Scan PNG and BMP LSB channels across bit orders"
+            ],
+            [
+              "`pngcheck`",
+              "`-v`, `-7`, `-p`",
+              "Validate PNG chunk CRCs, dimensions, and tEXt metadata"
+            ],
+            [
+              "`sqlite3`",
+              "`-readonly`, `-header`, `-column`, `-csv`",
+              "Query SQLite databases safely without modifying journal files"
+            ],
+            [
+              "`fls`",
+              "`-r`, `-p`, `-d`, `-o OFFSET`",
+              "List allocated and deleted (`-d`) entries in disk filesystem images"
+            ],
+            [
+              "`icat`",
+              "`-o OFFSET`, `-r`",
+              "Recover file contents by inode from disk images"
+            ],
+            [
+              "`pdfinfo`",
+              "`-meta`, `-js`",
+              "Read PDF metadata, XMP XML, and embedded JavaScript"
+            ],
+            [
+              "`pdftotext`",
+              "`-layout`, `-raw`",
+              "Dump visible or stream-order hidden text from PDF pages"
+            ],
+            [
+              "`qpdf`",
+              "`--qdf`, `--stream-data=uncompress`",
+              "Expand compressed PDF object streams for manual inspection"
+            ],
+            [
+              "`tshark`",
+              "`-r`, `-Y`, `-T fields`, `-e`, `-z`",
+              "Filter PCAP packets, extract protocol columns, or follow TCP/HTTP streams"
+            ],
+            [
+              "`tcpdump`",
+              "`-nn`, `-A`, `-X`, `-r`",
+              "Quick ASCII/hex packet dump from PCAP files"
+            ],
+            [
+              "`curl`",
+              "`-X`, `-H`, `-d`, `-b`, `-i`, `-L`, `--noproxy '*'`",
+              "Send scripted HTTP requests with headers, cookies, and response headers"
+            ],
+            [
+              "`nc`",
+              "`-lvnp PORT`, `-u`",
+              "Open raw TCP/UDP connections or local listeners"
+            ],
+            [
+              "`openssl`",
+              "`s_client`, `rsa`, `x509`, `enc`",
+              "Inspect TLS chains, RSA keys, certificates, and symmetric ciphers"
+            ],
+            [
+              "`ssh`",
+              "`-i KEY`, `-p PORT`, `-L`",
+              "Connect with private keys, custom ports, or local port forwarding"
+            ],
+            [
+              "`python3`",
+              "`-c`, `-m http.server`",
+              "Run inline byte math or spin up a local HTTP file server"
+            ],
+            [
+              "`john`",
+              "`--wordlist=`, `--format=`, `--show`",
+              "Crack password hashes offline"
+            ],
+            [
+              "`readelf`",
+              "`-h`, `-S`, `-s`, `-d`, `-a`",
+              "Inspect ELF headers, sections, symbols, and shared libraries"
+            ],
+            [
+              "`objdump`",
+              "`-d -M intel`, `-s -j .rodata`",
+              "Disassemble binaries in Intel syntax or dump section bytes"
+            ],
+            [
+              "`nm`",
+              "`-D`, `-C`, `-n`",
+              "Print dynamic or demangled symbol tables"
+            ],
+            [
+              "`upx`",
+              "`-t`, `-d -o OUT`, `-l`",
+              "Test or unpack UPX-compressed executables"
+            ],
+            [
+              "`ldd`",
+              "`-v`",
+              "List dynamic shared library dependencies"
+            ]
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "language": "sh",
+          "text": "exiftool -a -u -g1 image.jpg"
+        },
+        {
+          "language": "sh",
+          "text": "tshark -r traffic.pcap -Y \"http.request\" -T fields -e http.host -e http.request.uri"
+        },
+        {
+          "language": "sh",
+          "text": "tshark -r traffic.pcap -q -z follow,tcp,ascii,0"
+        },
+        {
+          "language": "sh",
+          "text": "objdump -d -M intel challenge.elf | grep -A 20 \"<main>\""
+        },
+        {
+          "language": "sh",
+          "text": "openssl rsa -in key.pem -text -noout"
+        }
+      ],
+      "text": "## Forensics, Network, and Crypto Quick Flags\n\nQuick flag reference for image stego, disks, SQLite, PDFs, PCAPs, HTTP, OpenSSL, SSH, and ELF reversing.\n\n| Command | Common Flags | Purpose |\n| --- | --- | --- |\n| `exiftool` | `-a -u -g1`, `-n`, `-b`, `-j` | Dump all metadata groups, numeric GPS coordinates, or raw binary tags |\n| `binwalk` | `-e`, `-M`, `-E`, `-C DIR` | Detect embedded signatures, carve layers recursively (`-Me`), or check entropy |\n| `steghide` | `info`, `extract -sf`, `-p \"\"` | Check or extract payloads hidden in JPEG, BMP, WAV, or AU carriers |\n| `zsteg` | `-a`, `-v`, `-E SPEC` | Scan PNG and BMP LSB channels across bit orders |\n| `pngcheck` | `-v`, `-7`, `-p` | Validate PNG chunk CRCs, dimensions, and tEXt metadata |\n| `sqlite3` | `-readonly`, `-header`, `-column`, `-csv` | Query SQLite databases safely without modifying journal files |\n| `fls` | `-r`, `-p`, `-d`, `-o OFFSET` | List allocated and deleted (`-d`) entries in disk filesystem images |\n| `icat` | `-o OFFSET`, `-r` | Recover file contents by inode from disk images |\n| `pdfinfo` | `-meta`, `-js` | Read PDF metadata, XMP XML, and embedded JavaScript |\n| `pdftotext` | `-layout`, `-raw` | Dump visible or stream-order hidden text from PDF pages |\n| `qpdf` | `--qdf`, `--stream-data=uncompress` | Expand compressed PDF object streams for manual inspection |\n| `tshark` | `-r`, `-Y`, `-T fields`, `-e`, `-z` | Filter PCAP packets, extract protocol columns, or follow TCP/HTTP streams |\n| `tcpdump` | `-nn`, `-A`, `-X`, `-r` | Quick ASCII/hex packet dump from PCAP files |\n| `curl` | `-X`, `-H`, `-d`, `-b`, `-i`, `-L`, `--noproxy '*'` | Send scripted HTTP requests with headers, cookies, and response headers |\n| `nc` | `-lvnp PORT`, `-u` | Open raw TCP/UDP connections or local listeners |\n| `openssl` | `s_client`, `rsa`, `x509`, `enc` | Inspect TLS chains, RSA keys, certificates, and symmetric ciphers |\n| `ssh` | `-i KEY`, `-p PORT`, `-L` | Connect with private keys, custom ports, or local port forwarding |\n| `python3` | `-c`, `-m http.server` | Run inline byte math or spin up a local HTTP file server |\n| `john` | `--wordlist=`, `--format=`, `--show` | Crack password hashes offline |\n| `readelf` | `-h`, `-S`, `-s`, `-d`, `-a` | Inspect ELF headers, sections, symbols, and shared libraries |\n| `objdump` | `-d -M intel`, `-s -j .rodata` | Disassemble binaries in Intel syntax or dump section bytes |\n| `nm` | `-D`, `-C`, `-n` | Print dynamic or demangled symbol tables |\n| `upx` | `-t`, `-d -o OUT`, `-l` | Test or unpack UPX-compressed executables |\n| `ldd` | `-v` | List dynamic shared library dependencies |\n\nInspect all EXIF tags including duplicates and unknown fields:\n\n```sh\nexiftool -a -u -g1 image.jpg\n```\n\nFilter HTTP requests in a PCAP and extract host and URI columns:\n\n```sh\ntshark -r traffic.pcap -Y \"http.request\" -T fields -e http.host -e http.request.uri\n```\n\nFollow TCP stream 0 as ASCII text:\n\n```sh\ntshark -r traffic.pcap -q -z follow,tcp,ascii,0\n```\n\nDisassemble an ELF binary in Intel syntax and inspect `.rodata`:\n\n```sh\nobjdump -d -M intel challenge.elf | grep -A 20 \"<main>\"\n```\n\nInspect an RSA public or private PEM key:\n\n```sh\nopenssl rsa -in key.pem -text -noout\n```\n",
+      "html": "<h3>Forensics, Network, and Crypto Quick Flags</h3><p>Quick flag reference for image stego, disks, SQLite, PDFs, PCAPs, HTTP, OpenSSL, SSH, and ELF reversing.</p>\n<table>\n<thead>\n<tr>\n<th>Command</th>\n<th>Common Flags</th>\n<th>Purpose</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>exiftool</code></td>\n<td><code>-a -u -g1</code>, <code>-n</code>, <code>-b</code>, <code>-j</code></td>\n<td>Dump all metadata groups, numeric GPS coordinates, or raw binary tags</td>\n</tr>\n<tr>\n<td><code>binwalk</code></td>\n<td><code>-e</code>, <code>-M</code>, <code>-E</code>, <code>-C DIR</code></td>\n<td>Detect embedded signatures, carve layers recursively (<code>-Me</code>), or check entropy</td>\n</tr>\n<tr>\n<td><code>steghide</code></td>\n<td><code>info</code>, <code>extract -sf</code>, <code>-p &quot;&quot;</code></td>\n<td>Check or extract payloads hidden in JPEG, BMP, WAV, or AU carriers</td>\n</tr>\n<tr>\n<td><code>zsteg</code></td>\n<td><code>-a</code>, <code>-v</code>, <code>-E SPEC</code></td>\n<td>Scan PNG and BMP LSB channels across bit orders</td>\n</tr>\n<tr>\n<td><code>pngcheck</code></td>\n<td><code>-v</code>, <code>-7</code>, <code>-p</code></td>\n<td>Validate PNG chunk CRCs, dimensions, and tEXt metadata</td>\n</tr>\n<tr>\n<td><code>sqlite3</code></td>\n<td><code>-readonly</code>, <code>-header</code>, <code>-column</code>, <code>-csv</code></td>\n<td>Query SQLite databases safely without modifying journal files</td>\n</tr>\n<tr>\n<td><code>fls</code></td>\n<td><code>-r</code>, <code>-p</code>, <code>-d</code>, <code>-o OFFSET</code></td>\n<td>List allocated and deleted (<code>-d</code>) entries in disk filesystem images</td>\n</tr>\n<tr>\n<td><code>icat</code></td>\n<td><code>-o OFFSET</code>, <code>-r</code></td>\n<td>Recover file contents by inode from disk images</td>\n</tr>\n<tr>\n<td><code>pdfinfo</code></td>\n<td><code>-meta</code>, <code>-js</code></td>\n<td>Read PDF metadata, XMP XML, and embedded JavaScript</td>\n</tr>\n<tr>\n<td><code>pdftotext</code></td>\n<td><code>-layout</code>, <code>-raw</code></td>\n<td>Dump visible or stream-order hidden text from PDF pages</td>\n</tr>\n<tr>\n<td><code>qpdf</code></td>\n<td><code>--qdf</code>, <code>--stream-data=uncompress</code></td>\n<td>Expand compressed PDF object streams for manual inspection</td>\n</tr>\n<tr>\n<td><code>tshark</code></td>\n<td><code>-r</code>, <code>-Y</code>, <code>-T fields</code>, <code>-e</code>, <code>-z</code></td>\n<td>Filter PCAP packets, extract protocol columns, or follow TCP/HTTP streams</td>\n</tr>\n<tr>\n<td><code>tcpdump</code></td>\n<td><code>-nn</code>, <code>-A</code>, <code>-X</code>, <code>-r</code></td>\n<td>Quick ASCII/hex packet dump from PCAP files</td>\n</tr>\n<tr>\n<td><code>curl</code></td>\n<td><code>-X</code>, <code>-H</code>, <code>-d</code>, <code>-b</code>, <code>-i</code>, <code>-L</code>, <code>--noproxy &#39;*&#39;</code></td>\n<td>Send scripted HTTP requests with headers, cookies, and response headers</td>\n</tr>\n<tr>\n<td><code>nc</code></td>\n<td><code>-lvnp PORT</code>, <code>-u</code></td>\n<td>Open raw TCP/UDP connections or local listeners</td>\n</tr>\n<tr>\n<td><code>openssl</code></td>\n<td><code>s_client</code>, <code>rsa</code>, <code>x509</code>, <code>enc</code></td>\n<td>Inspect TLS chains, RSA keys, certificates, and symmetric ciphers</td>\n</tr>\n<tr>\n<td><code>ssh</code></td>\n<td><code>-i KEY</code>, <code>-p PORT</code>, <code>-L</code></td>\n<td>Connect with private keys, custom ports, or local port forwarding</td>\n</tr>\n<tr>\n<td><code>python3</code></td>\n<td><code>-c</code>, <code>-m http.server</code></td>\n<td>Run inline byte math or spin up a local HTTP file server</td>\n</tr>\n<tr>\n<td><code>john</code></td>\n<td><code>--wordlist=</code>, <code>--format=</code>, <code>--show</code></td>\n<td>Crack password hashes offline</td>\n</tr>\n<tr>\n<td><code>readelf</code></td>\n<td><code>-h</code>, <code>-S</code>, <code>-s</code>, <code>-d</code>, <code>-a</code></td>\n<td>Inspect ELF headers, sections, symbols, and shared libraries</td>\n</tr>\n<tr>\n<td><code>objdump</code></td>\n<td><code>-d -M intel</code>, <code>-s -j .rodata</code></td>\n<td>Disassemble binaries in Intel syntax or dump section bytes</td>\n</tr>\n<tr>\n<td><code>nm</code></td>\n<td><code>-D</code>, <code>-C</code>, <code>-n</code></td>\n<td>Print dynamic or demangled symbol tables</td>\n</tr>\n<tr>\n<td><code>upx</code></td>\n<td><code>-t</code>, <code>-d -o OUT</code>, <code>-l</code></td>\n<td>Test or unpack UPX-compressed executables</td>\n</tr>\n<tr>\n<td><code>ldd</code></td>\n<td><code>-v</code></td>\n<td>List dynamic shared library dependencies</td>\n</tr>\n</tbody></table>\n<p>Inspect all EXIF tags including duplicates and unknown fields:</p>\n<pre data-snippet=\"0\"><code>exiftool -a -u -g1 image.jpg</code></pre><p>Filter HTTP requests in a PCAP and extract host and URI columns:</p>\n<pre data-snippet=\"1\"><code>tshark -r traffic.pcap -Y \"http.request\" -T fields -e http.host -e http.request.uri</code></pre><p>Follow TCP stream 0 as ASCII text:</p>\n<pre data-snippet=\"2\"><code>tshark -r traffic.pcap -q -z follow,tcp,ascii,0</code></pre><p>Disassemble an ELF binary in Intel syntax and inspect <code>.rodata</code>:</p>\n<pre data-snippet=\"3\"><code>objdump -d -M intel challenge.elf | grep -A 20 \"&lt;main&gt;\"</code></pre><p>Inspect an RSA public or private PEM key:</p>\n<pre data-snippet=\"4\"><code>openssl rsa -in key.pem -text -noout</code></pre>"
+    },
+    {
       "id": "first-pass-artifact-triage-identify-the-file",
       "document": "First-pass artifact triage",
       "title": "Identify the file",

@@ -7,6 +7,7 @@ import {
   Radar,
   ShieldCheck,
   Terminal,
+  Workflow,
 } from 'lucide-react';
 import type { WorkbenchTabId } from '../types/api';
 
@@ -58,6 +59,12 @@ export const NAV_ITEMS: {
     label: 'CyberChef',
     subtitle: 'Embedded offline recipes',
     icon: Binary,
+  },
+  {
+    id: 'cmdbuilder',
+    label: 'Command Builder',
+    subtitle: 'Pipelines, flags, live --help',
+    icon: Workflow,
   },
 ];
 

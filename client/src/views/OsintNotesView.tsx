@@ -10,11 +10,12 @@ interface OsintNotesViewProps {
   selection: { id: string; commandIndex?: number } | null;
   canRun: boolean;
   onRun: (snippet: KnowledgeSnippet) => void;
+  onOpenInBuilder?: (command: string) => void;
 }
 
 const STORAGE_KEY = 'anvil_ctf_scratchpad_v1';
 
-export function OsintNotesView({ incomingPayload, selection, canRun, onRun }: OsintNotesViewProps) {
+export function OsintNotesView({ incomingPayload, selection, canRun, onRun, onOpenInBuilder }: OsintNotesViewProps) {
   const [filter, setFilter] = useState('');
   const [domain, setDomain] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -57,6 +58,10 @@ export function OsintNotesView({ incomingPayload, selection, canRun, onRun }: Os
   ), [domain, filter]);
 
   const selected = results.find((section) => section.id === selectedId) ?? results[0];
+  const siblingSections = useMemo(() => {
+    if (!selected) return [];
+    return results.filter((section) => section.document === selected.document);
+  }, [results, selected]);
 
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
@@ -109,7 +114,27 @@ export function OsintNotesView({ incomingPayload, selection, canRun, onRun }: Os
             <article id={selected.id} tabIndex={-1} className="rounded border border-border bg-canvas p-4">
               <h2 className="text-sm font-semibold text-ink">{selected.document}</h2>
               <p className="mt-1 text-xs text-muted">{selected.domain}</p>
-              <KnowledgeMarkdown section={selected} canRun={canRun} onRun={onRun} />
+              {siblingSections.length > 1 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5 border-b border-border pb-2.5" role="group" aria-label="Document sections">
+                  {siblingSections.map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      aria-pressed={sec.id === selected.id}
+                      onClick={() => setSelectedId(sec.id)}
+                      className="rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-muted hover:text-ink aria-pressed:border-accent/60 aria-pressed:bg-accent/15 aria-pressed:text-accent"
+                    >
+                      {sec.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <KnowledgeMarkdown
+                section={selected}
+                canRun={canRun}
+                onRun={onRun}
+                onOpenInBuilder={onOpenInBuilder}
+              />
             </article>
           </>
         )}

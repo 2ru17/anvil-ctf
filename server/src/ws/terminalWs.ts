@@ -8,7 +8,7 @@ import {
   isLoopbackAddress,
   verifySessionToken,
 } from '../security/localhostGuard.js';
-import { terminalWorkspace } from '../security/pathContainment.js';
+import { resolveTerminalDir, type TerminalDirTarget } from '../security/pathContainment.js';
 import { getPtyLoadError, getPtyModule, type IPtyProcess } from './ptyLoader.js';
 
 interface ClientTerminalMessage {
@@ -17,6 +17,16 @@ interface ClientTerminalMessage {
   cols?: number;
   rows?: number;
   jobId?: string | null;
+  target?: TerminalDirTarget;
+}
+
+const VALID_DIR_TARGETS = new Set<TerminalDirTarget>(['input', 'extracted', 'root', 'home']);
+
+function parseTerminalDirTarget(value: unknown, fallback: TerminalDirTarget): TerminalDirTarget {
+  if (typeof value === 'string' && VALID_DIR_TARGETS.has(value as TerminalDirTarget)) {
+    return value as TerminalDirTarget;
+  }
+  return fallback;
 }
 
 function sendJson(ws: WebSocket, payload: Record<string, unknown>): void {
@@ -95,11 +105,19 @@ export function attachTerminalWebSocket(httpServer: HttpServer): void {
 
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage, parsedUrl: URL) => {
     const requestedJobId = parsedUrl.searchParams.get('jobId');
+    const requestedDir = parseTerminalDirTarget(
+      parsedUrl.searchParams.get('dir'),
+      requestedJobId ? 'input' : 'root',
+    );
     let activePty: IPtyProcess | null = null;
     let isClosed = false;
 
     void (async () => {
-      const initialCwd = await terminalWorkspace(requestedJobId);
+      const resolved = await resolveTerminalDir(
+        requestedJobId,
+        getPtyModule() ? requestedDir : requestedDir === 'home' ? 'root' : requestedDir,
+      );
+      const initialCwd = resolved.cwd;
       if (isClosed) return;
 
       const ptyModule = getPtyModule();
@@ -108,6 +126,7 @@ export function attachTerminalWebSocket(httpServer: HttpServer): void {
           type: 'ready',
           mode: 'fallback',
           cwd: initialCwd,
+          target: resolved.target,
           shell: 'safe-exec',
           reason: getPtyLoadError() ?? 'node-pty is not compiled on this host',
         });
@@ -132,6 +151,7 @@ export function attachTerminalWebSocket(httpServer: HttpServer): void {
           type: 'ready',
           mode: 'pty',
           cwd: initialCwd,
+          target: resolved.target,
           shell,
           pid: activePty.pid,
         });
@@ -150,6 +170,7 @@ export function attachTerminalWebSocket(httpServer: HttpServer): void {
           type: 'ready',
           mode: 'fallback',
           cwd: initialCwd,
+          target: resolved.target,
           shell: 'safe-exec',
           reason: `PTY spawn failed (${message}); switched to safe-exec fallback.`,
         });
@@ -195,14 +216,24 @@ export function attachTerminalWebSocket(httpServer: HttpServer): void {
       }
 
       if (msg.type === 'chdir') {
-        if (msg.jobId !== null && typeof msg.jobId !== 'string') return;
-        void terminalWorkspace(msg.jobId).then((targetDir) => {
-          if (activePty) {
-            // Single-quoted literal path contains no shell metacharacters because jobId is strictly [a-zA-Z0-9_-]
-            activePty.write(`cd '${targetDir.replace(/'/g, "'\\''")}'\n`);
-          }
-          sendJson(ws, { type: 'cwd', cwd: targetDir });
-        }).catch(() => ws.close(1011, 'Workspace unavailable'));
+        if (msg.jobId !== undefined && msg.jobId !== null && typeof msg.jobId !== 'string') return;
+        const jobIdArg = msg.jobId ?? null;
+        const requestedTarget = parseTerminalDirTarget(msg.target, jobIdArg ? 'input' : 'root');
+        const effectiveTarget = !activePty && requestedTarget === 'home' ? 'root' : requestedTarget;
+        void resolveTerminalDir(jobIdArg, effectiveTarget)
+          .then((resolved) => {
+            if (/[\r\n\0]/.test(resolved.cwd)) {
+              sendJson(ws, { type: 'error', message: 'Invalid workspace directory path' });
+              return;
+            }
+            if (activePty) {
+              activePty.write(`cd '${resolved.cwd.replace(/'/g, "'\\''")}'\n`);
+            }
+            sendJson(ws, { type: 'cwd', cwd: resolved.cwd, target: resolved.target });
+          })
+          .catch(() => {
+            sendJson(ws, { type: 'error', message: 'Workspace directory unavailable' });
+          });
       }
     });
 

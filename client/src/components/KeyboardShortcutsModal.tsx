@@ -9,7 +9,7 @@ interface KeyboardShortcutsModalProps {
 const SHORTCUT_ITEMS: { keys: string[]; description: string }[] = [
   { keys: ['Ctrl', 'K'], description: 'Open global search, jobs, Wireshark fields, and notes' },
   { keys: ['Ctrl', '`'], description: 'Toggle slide-up interactive triage terminal' },
-  { keys: ['1', '6'], description: 'Switch between workbenches (when not typing in an input)' },
+  { keys: ['1', '7'], description: 'Switch between workbenches (when not typing in an input)' },
   { keys: ['?'], description: 'Toggle this keyboard shortcuts cheatsheet' },
   { keys: ['Esc'], description: 'Close active search modal, popover, or cheatsheet' },
 ];
@@ -74,7 +74,7 @@ export function KeyboardShortcutsModal({ open, onClose }: KeyboardShortcutsModal
                   </kbd>
                   <span className="text-muted">to</span>
                   <kbd className="rounded border border-border bg-canvas px-1.5 py-0.5 text-accent">
-                    6
+                    7
                   </kbd>
                 </>
               ) : (

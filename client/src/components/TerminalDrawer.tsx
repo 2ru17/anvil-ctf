@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
-import { FolderSync, RefreshCw, TerminalSquare, Trash2, X } from 'lucide-react';
+import { FolderGit2, FolderInput, FolderOutput, Home, RefreshCw, TerminalSquare, Trash2, X } from 'lucide-react';
 import {
   bootstrapSession,
   execFallbackTerminalCommand,
   getSessionToken,
   runKnowledgeRecipe,
 } from '../lib/apiClient';
+import type { TerminalDirTarget } from '../types/api';
+
+const AUTOCD_STORAGE_KEY = 'anvil_ctf_pty_autocd_v1';
 
 export interface KnowledgeRunRequest {
   jobId: string;
@@ -20,8 +23,8 @@ interface TerminalDrawerProps {
   onClose: () => void;
   activeJobId: string | null;
   activeJobWorkspace: string | null;
-  chdirRequest?: { jobId: string; seq: number } | null;
-  commandRequest?: { command: string; seq: number } | null;
+  chdirRequest?: { jobId: string | null; target?: TerminalDirTarget; seq: number } | null;
+  commandRequest?: { command: string; execute?: boolean; seq: number } | null;
   knowledgeRun: KnowledgeRunRequest | null;
   onKnowledgeRunFinished: () => void;
   onModeChange: (mode: 'pty' | 'fallback' | 'connecting' | 'disconnected') => void;
@@ -30,12 +33,14 @@ interface TerminalDrawerProps {
 }
 
 interface WsReadyPayload {
-  type: 'ready' | 'output' | 'exit' | 'cwd' | 'pong';
+  type: 'ready' | 'output' | 'exit' | 'cwd' | 'pong' | 'error';
   mode?: 'pty' | 'fallback';
   cwd?: string;
+  target?: TerminalDirTarget;
   shell?: string;
   reason?: string;
   data?: string;
+  message?: string;
   exitCode?: number;
 }
 
@@ -56,6 +61,15 @@ export function TerminalDrawer({
   const [heightPx, setHeightPx] = useState(280);
   const [mode, setMode] = useState<'pty' | 'fallback' | 'connecting' | 'disconnected'>('connecting');
   const [currentCwd, setCurrentCwd] = useState<string>('/tmp/anvil-triage');
+  const [cwdTarget, setCwdTarget] = useState<TerminalDirTarget>('root');
+  const [autoCd, setAutoCd] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(AUTOCD_STORAGE_KEY);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
   const [reconnectTick, setReconnectTick] = useState(0);
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -67,17 +81,27 @@ export function TerminalDrawer({
   const cwdRef = useRef(currentCwd);
   const activeJobIdRef = useRef(activeJobId);
   const activeJobWorkspaceRef = useRef(activeJobWorkspace);
+  const prevJobIdRef = useRef<string | null>(activeJobId);
   const fallbackBufferRef = useRef('');
   const fallbackHistoryRef = useRef<string[]>([]);
   const fallbackHistoryIdxRef = useRef<number>(-1);
   const fallbackRunningRef = useRef(false);
   const lastHandledCommandSeqRef = useRef<number>(0);
-  const pendingCommandRef = useRef<string | null>(null);
+  const pendingCommandRef = useRef<{ command: string; execute: boolean } | null>(null);
+  const promptFallbackTimerRef = useRef<number | null>(null);
 
   modeRef.current = mode;
   cwdRef.current = currentCwd;
   activeJobIdRef.current = activeJobId;
   activeJobWorkspaceRef.current = activeJobWorkspace;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(AUTOCD_STORAGE_KEY, autoCd ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [autoCd]);
 
   useEffect(() => {
     if (!open) return;
@@ -93,47 +117,6 @@ export function TerminalDrawer({
     setActivated(true);
     setReconnectTick((n) => n + 1);
   }, [reconnectRequest]);
-
-  const deliverTerminalCommand = useCallback((cmd: string) => {
-    const term = termRef.current;
-    const ws = wsRef.current;
-    if (modeRef.current === 'pty' && ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'input', data: cmd }));
-      term?.focus();
-      return true;
-    }
-    if (modeRef.current === 'fallback' && term) {
-      while (fallbackBufferRef.current.length > 0) {
-        fallbackBufferRef.current = fallbackBufferRef.current.slice(0, -1);
-        term.write('\b \b');
-      }
-      fallbackBufferRef.current = cmd;
-      term.write(cmd);
-      term.focus();
-      return true;
-    }
-    return false;
-  }, []);
-
-  useEffect(() => {
-    if (!commandRequest || commandRequest.seq === lastHandledCommandSeqRef.current) return;
-    lastHandledCommandSeqRef.current = commandRequest.seq;
-    setActivated(true);
-    if (!deliverTerminalCommand(commandRequest.command)) {
-      pendingCommandRef.current = commandRequest.command;
-    }
-  }, [commandRequest, deliverTerminalCommand]);
-
-  const updateMode = useCallback(
-    (nextMode: 'pty' | 'fallback' | 'connecting' | 'disconnected', diagnostic?: string) => {
-      setMode(nextMode);
-      onModeChange(nextMode);
-      if (diagnostic !== undefined) {
-        onDiagnosticChange?.(diagnostic);
-      }
-    },
-    [onModeChange, onDiagnosticChange],
-  );
 
   const writeFallbackPrompt = useCallback((term: Terminal, cwdLabel: string) => {
     const shortCwd = cwdLabel.replace(/^\/tmp\/anvil-triage(?:-\d+)?\/?/, 'triage/');
@@ -180,6 +163,59 @@ export function TerminalDrawer({
       }
     },
     [writeFallbackPrompt],
+  );
+
+  const deliverTerminalCommand = useCallback(
+    (cmd: string, execute = false) => {
+      const cleaned = cmd.replace(/[\r\n]+$/g, '');
+      const term = termRef.current;
+      const ws = wsRef.current;
+      if (modeRef.current === 'pty' && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'input', data: execute ? `${cleaned}\r` : cleaned }));
+        term?.focus();
+        return true;
+      }
+      if (modeRef.current === 'fallback' && term) {
+        while (fallbackBufferRef.current.length > 0) {
+          fallbackBufferRef.current = fallbackBufferRef.current.slice(0, -1);
+          term.write('\b \b');
+        }
+        fallbackBufferRef.current = cleaned;
+        term.write(cleaned);
+        term.focus();
+        if (execute && !fallbackRunningRef.current) {
+          fallbackBufferRef.current = '';
+          void runFallbackCommand(term, cleaned);
+        }
+        return true;
+      }
+      return false;
+    },
+    [runFallbackCommand],
+  );
+
+  useEffect(() => {
+    if (!commandRequest || commandRequest.seq === lastHandledCommandSeqRef.current) return;
+    lastHandledCommandSeqRef.current = commandRequest.seq;
+    setActivated(true);
+    const shouldExecute = Boolean(commandRequest.execute);
+    if (!deliverTerminalCommand(commandRequest.command, shouldExecute)) {
+      pendingCommandRef.current = { command: commandRequest.command, execute: shouldExecute };
+      if (modeRef.current === 'disconnected') {
+        setReconnectTick((n) => n + 1);
+      }
+    }
+  }, [commandRequest, deliverTerminalCommand]);
+
+  const updateMode = useCallback(
+    (nextMode: 'pty' | 'fallback' | 'connecting' | 'disconnected', diagnostic?: string) => {
+      setMode(nextMode);
+      onModeChange(nextMode);
+      if (diagnostic !== undefined) {
+        onDiagnosticChange?.(diagnostic);
+      }
+    },
+    [onModeChange, onDiagnosticChange],
   );
 
   useEffect(() => {
@@ -355,11 +391,23 @@ export function TerminalDrawer({
       const params = new URLSearchParams();
       if (activeJobIdRef.current) {
         params.set('jobId', activeJobIdRef.current);
+        params.set('dir', 'input');
       }
 
       const wsUrl = `${proto}//${window.location.host}/ws/terminal?${params.toString()}`;
       socket = new WebSocket(wsUrl, ['anvil-terminal', token]);
       wsRef.current = socket;
+
+      const flushPendingCommand = () => {
+        if (promptFallbackTimerRef.current !== null) {
+          window.clearTimeout(promptFallbackTimerRef.current);
+          promptFallbackTimerRef.current = null;
+        }
+        const pending = pendingCommandRef.current;
+        if (!pending) return;
+        pendingCommandRef.current = null;
+        deliverTerminalCommand(pending.command, pending.execute);
+      };
 
       socket.onmessage = (event) => {
         const term = termRef.current;
@@ -386,6 +434,9 @@ export function TerminalDrawer({
           if (msg.cwd) {
             setCurrentCwd(msg.cwd);
           }
+          if (msg.target) {
+            setCwdTarget(msg.target);
+          }
 
           if (readyMode === 'pty') {
             fitRef.current?.fit();
@@ -396,6 +447,9 @@ export function TerminalDrawer({
                 rows: term.rows,
               }),
             );
+            if (pendingCommandRef.current) {
+              promptFallbackTimerRef.current = window.setTimeout(flushPendingCommand, 240);
+            }
           } else {
             term.writeln(
               '\x1b[33m[safe-exec fallback mode]\x1b[0m node-pty unavailable; whitelisted read-only/triage tools active.',
@@ -405,24 +459,31 @@ export function TerminalDrawer({
             }
             term.writeln('Type "help" for available commands.');
             writeFallbackPrompt(term, msg.cwd ?? '/tmp/anvil-triage');
-          }
-          if (pendingCommandRef.current) {
-            const cmd = pendingCommandRef.current;
-            pendingCommandRef.current = null;
-            window.setTimeout(() => {
-              deliverTerminalCommand(cmd);
-            }, 80);
+            if (pendingCommandRef.current) {
+              window.setTimeout(flushPendingCommand, 60);
+            }
           }
           return;
         }
 
         if (msg.type === 'output' && typeof msg.data === 'string') {
           term.write(msg.data);
+          if (pendingCommandRef.current) {
+            window.setTimeout(flushPendingCommand, 40);
+          }
           return;
         }
 
         if (msg.type === 'cwd' && msg.cwd) {
           setCurrentCwd(msg.cwd);
+          if (msg.target) {
+            setCwdTarget(msg.target);
+          }
+          return;
+        }
+
+        if (msg.type === 'error' && msg.message) {
+          term.writeln(`\r\n\x1b[33m[${msg.message}]\x1b[0m`);
           return;
         }
 
@@ -458,6 +519,10 @@ export function TerminalDrawer({
     return () => {
       cancelled = true;
       clearStallTimer();
+      if (promptFallbackTimerRef.current !== null) {
+        window.clearTimeout(promptFallbackTimerRef.current);
+        promptFallbackTimerRef.current = null;
+      }
       if (socket) {
         socket.close();
       }
@@ -465,7 +530,7 @@ export function TerminalDrawer({
         wsRef.current = null;
       }
     };
-  }, [activated, reconnectTick, updateMode, onDiagnosticChange, writeFallbackPrompt]);
+  }, [activated, reconnectTick, updateMode, onDiagnosticChange, writeFallbackPrompt, deliverTerminalCommand]);
 
   useEffect(() => {
     if (!open) return;
@@ -486,30 +551,46 @@ export function TerminalDrawer({
     return () => window.clearTimeout(timer);
   }, [open, heightPx, activated]);
 
-  useEffect(() => {
-    if (!chdirRequest) return;
+  const sendChdir = useCallback((jobId: string | null, target: TerminalDirTarget) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'chdir', jobId: chdirRequest.jobId }));
-    } else {
-      setCurrentCwd(activeJobWorkspaceRef.current ?? `/tmp/anvil-triage/${chdirRequest.jobId}`);
+      ws.send(JSON.stringify({ type: 'chdir', jobId, target }));
+    } else if (jobId && activeJobWorkspaceRef.current) {
+      const base = activeJobWorkspaceRef.current;
+      const next =
+        target === 'input'
+          ? `${base}/input`
+          : target === 'extracted'
+            ? `${base}/extracted`
+            : base;
+      setCurrentCwd(next);
+      setCwdTarget(target);
     }
+    termRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!chdirRequest) return;
+    setActivated(true);
+    const target: TerminalDirTarget = chdirRequest.target ?? (chdirRequest.jobId ? 'input' : 'root');
+    sendChdir(chdirRequest.jobId, target);
     const timer = window.setTimeout(() => {
       fitRef.current?.fit();
       termRef.current?.focus();
     }, 100);
     return () => window.clearTimeout(timer);
-  }, [chdirRequest]);
+  }, [chdirRequest, sendChdir]);
 
-  function handleSyncJobDir() {
+  useEffect(() => {
+    const prev = prevJobIdRef.current;
+    prevJobIdRef.current = activeJobId;
+    if (!autoCd || !activeJobId || activeJobId === prev) return;
+    if (!activated) return;
     const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'chdir', jobId: activeJobId }));
-    } else if (activeJobWorkspace) {
-      setCurrentCwd(activeJobWorkspace);
+    if (ws && ws.readyState === WebSocket.OPEN && modeRef.current === 'pty') {
+      sendChdir(activeJobId, 'input');
     }
-    termRef.current?.focus();
-  }
+  }, [activeJobId, autoCd, activated, sendChdir]);
 
   function handleDragResize(startEvent: React.MouseEvent) {
     startEvent.preventDefault();
@@ -569,16 +650,89 @@ export function TerminalDrawer({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <div className="hidden items-center gap-1 rounded border border-border bg-canvas/70 px-1 py-0.5 lg:flex" role="group" aria-label="Quick directory jump">
+            <button
+              type="button"
+              disabled={!activeJobId}
+              onClick={() => sendChdir(activeJobId, 'input')}
+              title="Jump to active job input/ directory"
+              className={`tactical-transition inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] disabled:opacity-40 ${
+                activeJobId && cwdTarget === 'input'
+                  ? 'bg-accent/20 text-accent'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <FolderInput className="h-3 w-3" aria-hidden="true" />
+              <span>input/</span>
+            </button>
+            <button
+              type="button"
+              disabled={!activeJobId}
+              onClick={() => sendChdir(activeJobId, 'extracted')}
+              title="Jump to active job extracted/ directory"
+              className={`tactical-transition inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] disabled:opacity-40 ${
+                activeJobId && cwdTarget === 'extracted'
+                  ? 'bg-accent/20 text-accent'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <FolderOutput className="h-3 w-3" aria-hidden="true" />
+              <span>extracted/</span>
+            </button>
+            <button
+              type="button"
+              disabled={!activeJobId}
+              onClick={() => sendChdir(activeJobId, 'root')}
+              title="Jump to active job root directory"
+              className={`tactical-transition inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] disabled:opacity-40 ${
+                activeJobId && cwdTarget === 'root'
+                  ? 'bg-accent/20 text-accent'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <FolderGit2 className="h-3 w-3" aria-hidden="true" />
+              <span>job root</span>
+            </button>
+            <button
+              type="button"
+              disabled={mode !== 'pty'}
+              onClick={() => sendChdir(activeJobId, 'home')}
+              title="Jump to home directory (~)"
+              className={`tactical-transition inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] disabled:opacity-40 ${
+                cwdTarget === 'home'
+                  ? 'bg-accent/20 text-accent'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Home className="h-3 w-3" aria-hidden="true" />
+              <span>~</span>
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={handleSyncJobDir}
-            aria-label="Sync job directory"
-            title="Change shell directory to active triage job folder"
-            className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent"
+            aria-pressed={autoCd}
+            onClick={() => setAutoCd((prev) => !prev)}
+            title="Automatically cd to input/ when switching triage jobs"
+            className={`tactical-transition hidden items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium sm:inline-flex ${
+              autoCd
+                ? 'border-accent/50 bg-accent/15 text-accent'
+                : 'border-border bg-canvas text-muted hover:text-ink'
+            }`}
           >
-            <FolderSync className="h-3 w-3" />
-            <span className="hidden sm:inline">Sync Job Dir</span>
+            <span>Auto-cd</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => sendChdir(activeJobId, activeJobId ? 'input' : 'root')}
+            aria-label="Sync job input directory"
+            title="Change shell directory to active triage job input/"
+            className="tactical-transition inline-flex items-center gap-1 rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent lg:hidden"
+          >
+            <FolderInput className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden sm:inline">input/</span>
           </button>
 
           <button

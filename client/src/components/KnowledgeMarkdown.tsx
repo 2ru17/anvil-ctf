@@ -7,9 +7,21 @@ interface KnowledgeMarkdownProps {
   section: KnowledgeSection;
   canRun: boolean;
   onRun: (snippet: KnowledgeSnippet) => void;
+  onOpenInBuilder?: (command: string) => void;
 }
 
-export function KnowledgeMarkdown({ section, canRun, onRun }: KnowledgeMarkdownProps) {
+const SHELL_LANGS = new Set(['', 'sh', 'bash', 'zsh', 'shell']);
+
+function extractRunnableCommand(text: string): string {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    return trimmed;
+  }
+  return '';
+}
+
+export function KnowledgeMarkdown({ section, canRun, onRun, onOpenInBuilder }: KnowledgeMarkdownProps) {
   const fragment = useMemo(() => DOMPurify.sanitize(section.html, {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
@@ -28,10 +40,23 @@ export function KnowledgeMarkdown({ section, canRun, onRun }: KnowledgeMarkdownP
     if (tag === 'pre' && node.dataset.snippet !== undefined) {
       const snippet = section.commands[Number(node.dataset.snippet)];
       if (snippet) {
+        const builderCommand = SHELL_LANGS.has(snippet.language.toLowerCase())
+          ? extractRunnableCommand(snippet.text)
+          : '';
         return (
           <div key={key} id={`${section.id}-snippet-${node.dataset.snippet}`} tabIndex={-1} className="my-3 overflow-hidden rounded border border-border bg-canvas">
             <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-2 py-1.5">
               <CopyButton value={snippet.text} />
+              {onOpenInBuilder && builderCommand && (
+                <button
+                  type="button"
+                  onClick={() => onOpenInBuilder(builderCommand)}
+                  title="Load this command into the interactive Command Builder"
+                  className="tactical-transition rounded border border-border px-2 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent"
+                >
+                  Open in Builder
+                </button>
+              )}
               {snippet.recipe && (
                 <button
                   type="button"
